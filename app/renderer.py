@@ -286,11 +286,12 @@ def render_save_numbers_result(result: dict, language: str = "en") -> str:
     """Confirm a completed save, naming the saved numbers (zero LLM)."""
     nums = " + ".join(str(n) for n in (result.get("numbers") or []))
     cat = result.get("category")
-    if language == "he":
-        line = f"המספרים נשמרו בארנק שלך: {nums}" if nums else "המספרים נשמרו בארנק שלך."
-    else:
-        line = f"Your numbers were saved to your wallet: {nums}" if nums else "Your numbers were saved to your wallet."
-    if nums and cat and cat != "default":
+    head = "המספרים נשמרו בארנק שלך" if language == "he" else "Your numbers were saved to your wallet"
+    if not nums:
+        return head + "."
+    # The numbers go on a line of their own: the chat UI draws such a line as balls.
+    line = f"{head}:\n{nums}"
+    if cat and cat != "default":
         line += f" ({cat})"
     return line
 

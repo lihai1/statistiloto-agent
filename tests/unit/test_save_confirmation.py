@@ -29,6 +29,14 @@ class TestRenderSaveNumbers:
         assert "נשמרו" in text
         assert "3 + 11 + 19 + 24 + 30 + 36" in text
 
+    def test_numbers_are_on_a_line_of_their_own(self):
+        """The chat UI turns a line that holds only numbers into balls."""
+        for lang in ("en", "he"):
+            lines = render_structured_result("save_numbers", SAVED, lang).split("\n")
+            assert lines[1:] == ["3 + 11 + 19 + 24 + 30 + 36"]
+        text = render_structured_result("save_numbers", {**SAVED, "category": "birthdays"}, "en")
+        assert text.split("\n")[1] == "3 + 11 + 19 + 24 + 30 + 36 (birthdays)"
+
     def test_category_is_named_when_not_default(self):
         text = render_structured_result("save_numbers", {**SAVED, "category": "birthdays"}, "en")
         assert "(birthdays)" in text
