@@ -165,6 +165,27 @@ def make_retrieve_node(log_prefix: str) -> Callable[[dict], dict]:
     return retrieve_docs
 
 
+def _approval_prompt(tool: str, args: dict, lang: Optional[str]) -> str:
+    """What the user is asked to approve, in the user's words."""
+    he = lang == "he"
+    if tool == "save_numbers":
+        nums = ", ".join(str(n) for n in args.get("numbers") or [])
+        strong = (args.get("will_be") or [None])[0]
+        if he:
+            return f"לשמור בארנק את המספרים {nums}" + (f" עם המספר החזק {strong}?" if strong else "?")
+        return f"Save the numbers {nums}" + (f" with strong number {strong}" if strong else "") + " to your wallet?"
+    if he:
+        return "הפעולה הזאת משנה נתונים. לאשר?"
+    return f"Agent wants to call write tool '{tool}'. This will modify data. Approve?"
+
+
+def _rejection_text(tool: str, lang: Optional[str]) -> str:
+    he = lang == "he"
+    if tool == "save_numbers":
+        return "השמירה בוטלה. המספרים לא נשמרו." if he else "The save was rejected. Your numbers were not saved."
+    return "הפעולה בוטלה." if he else f"Tool call '{tool}' rejected by reviewer."
+
+
 def make_hitl_gate(
     log_prefix: str,
     execute_node: str,
@@ -195,7 +216,7 @@ def make_hitl_gate(
             interrupt_payload = {
                 "planned_tool": planned_tool,
                 "tool_args": state.get("tool_args", {}),
-                "prompt": f"Agent wants to call write tool '{planned_tool}'. This will modify data. Approve?",
+                "prompt": _approval_prompt(planned_tool, state.get("tool_args") or {}, state.get("lang")),
             }
             if extra_interrupt_fields:
                 interrupt_payload.update(extra_interrupt_fields(state))
@@ -214,7 +235,7 @@ def make_hitl_gate(
             else:
                 log.info("[%s.hitl] REJECTED user=%s session=%s tool=%s", log_prefix, user_sub, session_id, planned_tool)
                 return Command(
-                    update={"response": f"Tool call '{planned_tool}' rejected by reviewer."},
+                    update={"response": _rejection_text(planned_tool, state.get("lang"))},
                     goto=END if finalize_node is None else END,
                 )
 

@@ -102,8 +102,8 @@ HEBREW_SIMULATE_RE = re.compile(
 # reference to a shown result ("the first pair", "these", "it") or bare numbers.
 ADMIN_SAVE_RE = re.compile(
     r"\b(save|keep|store)s?\b.{0,50}(numbers?|form|combination)\b|"
-    r"\bsave\b.{0,50}\b(pair|triple|triplet|trio|quad|quint|group|set|ticket|these|those|them|it|this|that)\b|"
-    r"\bsave\b[^.?!\n]{0,30}?\b\d{1,2}\b",
+    r"\bsave\b.{0,50}\b(forms|combinations|pairs?|triples?|triplets?|trios?|quads?|quints?|groups?|sets?|these|those|them|it|this|that|one)\b|"
+    r"^\s*(?:please\s+)?save\b[^.?!\n]{0,30}?\b\d{1,2}\b",
     re.IGNORECASE,
 )
 LIST_SAVED_RE = re.compile(
@@ -117,7 +117,7 @@ HEBREW_LIST_SAVED_RE = re.compile(
 _HE_SAVE_VERB = r"(?<![א-ת])(?:שמור|שמרי|תשמור|תשמרי|לשמור)(?![א-ת])"
 HEBREW_ADMIN_SAVE_RE = re.compile(
     r"(שמור|שמרי|תשמור|תשמרי|שמירת|שמירה).{0,50}(מספרים|טופס|צירוף)|"
-    + _HE_SAVE_VERB + r".{0,50}(מספרי|זוג|שלשה|שלישיי?ה|רביעיי?ה|חמישיי?ה|קבוצה|אלה|אלו|אותם|אותן|אותו|אותה|זה|זאת)(?![א-ת])|"
+    + _HE_SAVE_VERB + r".{0,50}(מספרי|טפסים|צירופים|זוגות|שלשות|שלישיות|רביעיות|חמישיות|קבוצות|זוג|שלשה|שלישיי?ה|רביעיי?ה|חמישיי?ה|קבוצה|אלה|אלו|אותם|אותן|אותו|אותה|זה|זאת)(?![א-ת])|"
     + _HE_SAVE_VERB + r"[^.?!\n]{0,30}?(?<!\d)\d{1,2}(?!\d)",
     re.IGNORECASE,
 )
@@ -896,8 +896,9 @@ def _resolve_save(request: NormalizedRequest, conversation: Optional[Conversatio
 
     numbers = request.numbers or []
     ref = save_origin.parse_reference(msg, pending)
+    # A number next to "forms" or "pairs" counts or picks results; it is not a lottery number.
     points_at_result = ref is not None and (
-        not numbers or (len(numbers) == 1 and (ref["kind"] != "any" or pending))
+        not numbers or ref["several"] or (len(numbers) == 1 and (ref["kind"] != "any" or pending))
     )
     if points_at_result:
         status, found = save_origin.resolve_reference(ref, recent)
@@ -920,16 +921,27 @@ def _resolve_save(request: NormalizedRequest, conversation: Optional[Conversatio
     else:
         request.missing_hint = _SAVE_WHICH_NUMBERS[request.language == "he"]
 
+    if request.numbers and any(not 1 <= n <= save_origin.MAX_NUMBER for n in request.numbers):
+        # The server refuses these; say so before asking for approval.
+        request.numbers = None
+        request.missing_hint = _SAVE_OUT_OF_RANGE[request.language == "he"]
+
     if request.numbers and save_origin.is_explicit_lucky(msg):
         request.category, request.will_be = save_origin.LUCKY, None
     if request.category:
         request.param_provenance["category"] = "origin"
 
 
+_SAVE_OUT_OF_RANGE = (
+    "Lotto numbers are between 1 and 37, so I can't save these. Which numbers would you like to save?",
+    "מספרי הלוטו הם בין 1 ל-37, ולכן אי אפשר לשמור את המספרים האלה. אילו מספרים תרצה לשמור?",
+)
 _SAVE_WHICH_NUMBERS = ("Which numbers would you like to save?", "אילו מספרים תרצה לשמור?")
 
 
 def _which_one_hint(count: int, language: str) -> str:
     if language == "he":
-        return f"יש {count} אפשרויות בתשובה האחרונה. איזו מהן לשמור? לדוגמה: השנייה, או 2."
-    return f"The last answer has {count} options. Which one should I save? For example: the second, or 2."
+        return (f"אפשר לשמור סט אחד בכל בקשה, ובתשובה האחרונה יש {count} אפשרויות. "
+                "איזו מהן לשמור? לדוגמה: השנייה, או 2.")
+    return (f"I save one set per request, and the last answer has {count} options. "
+            "Which one should I save? For example: the second, or 2.")

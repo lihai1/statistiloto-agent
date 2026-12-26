@@ -223,3 +223,32 @@ class TestTheChatShowsNoRawCategoryKey:
                      render_structured_result("list_saved_numbers", [saved], "he")):
             assert category not in text
             assert text.split("\n")[-1].endswith("1 + 8 + 15 + 22 + 29 + 36")
+
+
+class TestACountIsNotALotteryNumber:
+    @pytest.mark.parametrize("message", [
+        "שמור את 3 הזוגות החמים", "שמור את הזוגות", "save 2 pairs", "save pairs 1 and 2",
+        "שמור את הזוג הראשון והשני",
+    ])
+    def test_several_results_named_so_it_asks_which_one(self, message):
+        req, res = _save(message, _conv(("get_statistics", PAIRS)))
+        assert req.operation == "save_numbers"
+        assert not res.execution_ready and "2" in res.missing_hint
+        assert req.numbers is None
+
+    @pytest.mark.parametrize("message", ["save forms 1 and 3", "שמור את טפסים 1 ו-3", "שמור את שלושת הטפסים",
+                                         "שמור את הטופס הראשון והשלישי"])
+    def test_several_forms_named_so_it_asks_which_one(self, message):
+        req, res = _save(message, _conv(("generate_form", FORMS)))
+        assert not res.execution_ready and "3" in res.missing_hint
+
+    def test_a_count_with_nothing_shown_asks_for_numbers(self):
+        _, res = _save("save 2 forms")
+        assert not res.execution_ready and res.missing_hint == "Which numbers would you like to save?"
+
+    def test_the_last_one(self):
+        _, res = _save("save the last one", _conv(("generate_form", FORMS)))
+        assert res.args == {"numbers": [3, 10, 17, 24, 31, 37], "category": USER_GENERATED, "will_be": [7]}
+
+    def test_a_question_about_saving_money_is_not_a_save(self):
+        assert normalize("how much would I save if I buy 3 tickets?").operation != "save_numbers"

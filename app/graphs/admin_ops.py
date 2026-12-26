@@ -161,6 +161,7 @@ def plan_action(state: AdminOpsState) -> dict:
             route="ambiguous_planner",
             language=lang,
             user_message=state["message"],
+            knowledge="\n".join(c["text"] for c in state.get("chunks") or []),
             authorized_tools=tools_str,
             history=hist,
         )

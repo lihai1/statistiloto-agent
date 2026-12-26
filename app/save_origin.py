@@ -21,6 +21,9 @@ USER_GENERATED = "user-generated"
 GROUP_CALCULATED = "group-calculated"
 CATEGORY_KEYS = (USER_GENERATED, GROUP_CALCULATED, LUCKY)
 
+# Lotto numbers run from 1 to this; the server refuses a save outside it.
+MAX_NUMBER = 37
+
 # How many shown number results a conversation remembers, and how many
 # number groups of each.
 MAX_RESULTS = 3
@@ -31,28 +34,34 @@ _KIND_CATEGORY = {"forms": USER_GENERATED, "groups": GROUP_CALCULATED}
 _HE = "א-ת"
 _LUCKY_RE = re.compile(r"מספרי\s+ה?מזל|\blucky\b", re.IGNORECASE)
 
-# Nouns that point at a shown result: (pattern, kind, group size).
-_NOUNS: list[tuple[re.Pattern, str, Optional[int]]] = [
-    (re.compile(rf"(?<![{_HE}])ה?(?:טופס|צירוף)(?![{_HE}])|\b(?:form|combination|ticket)\b", re.IGNORECASE), "forms", None),
-    (re.compile(rf"(?<![{_HE}])ה?זוג(?![{_HE}])|\bpair\b", re.IGNORECASE), "groups", 2),
-    (re.compile(rf"(?<![{_HE}])ה?(?:שלשה|שלישייה|שלישיה)(?![{_HE}])|\b(?:triple|triplet|trio)\b", re.IGNORECASE), "groups", 3),
-    (re.compile(rf"(?<![{_HE}])ה?(?:רביעייה|רביעיה)(?![{_HE}])|\bquad\b", re.IGNORECASE), "groups", 4),
-    (re.compile(rf"(?<![{_HE}])ה?(?:חמישייה|חמישיה)(?![{_HE}])|\bquint\b", re.IGNORECASE), "groups", 5),
-    (re.compile(rf"(?<![{_HE}])ה?קבוצה(?![{_HE}])|\b(?:group|set)\b", re.IGNORECASE), "groups", None),
-    (re.compile(rf"(?<![{_HE}])(?:ה?אלה|ה?אלו|אותם|אותן|אותו|אותה|ה?זה|ה?זאת)(?![{_HE}])|\b(?:these|those|them|it|this|that)\b",
-                re.IGNORECASE), "any", None),
+# Nouns that point at a shown result: (singular, plural, kind, group size).
+def _noun(he_one: str, he_many: str, en_one: str, en_many: str) -> tuple[re.Pattern, re.Pattern]:
+    return (re.compile(rf"(?<![{_HE}])ה?(?:{he_one})(?![{_HE}])|\b(?:{en_one})\b", re.IGNORECASE),
+            re.compile(rf"(?<![{_HE}])ה?(?:{he_many})(?![{_HE}])|\b(?:{en_many})\b", re.IGNORECASE))
+
+
+_NOUNS: list[tuple[re.Pattern, re.Pattern, str, Optional[int]]] = [
+    (*_noun("טופס|צירוף", "טפסים|צירופים", "form|combination|ticket", "forms|combinations|tickets"), "forms", None),
+    (*_noun("זוג", "זוגות", "pair", "pairs"), "groups", 2),
+    (*_noun("שלשה|שלישייה|שלישיה", "שלשות|שלישיות", "triple|triplet|trio", "triples|triplets|trios"), "groups", 3),
+    (*_noun("רביעייה|רביעיה", "רביעיות", "quad", "quads"), "groups", 4),
+    (*_noun("חמישייה|חמישיה", "חמישיות", "quint", "quints"), "groups", 5),
+    (*_noun("קבוצה", "קבוצות", "group|set", "groups|sets"), "groups", None),
 ]
+_ANY_RE = re.compile(
+    rf"(?<![{_HE}])(?:ה?אלה|ה?אלו|אותם|אותן|אותו|אותה|ה?זה|ה?זאת)(?![{_HE}])|\b(?:these|those|them|it|this|that|one)\b",
+    re.IGNORECASE)
 
 # Which one: (pattern, 0-based index; -1 is the last). Hebrew ordinals carry
 # the definite article, so "שני טפסים" (two forms) is not "the second".
 _ORDINALS: list[tuple[re.Pattern, int]] = [
-    (re.compile(rf"(?<![{_HE}])ה(?:ראשון|ראשונה)(?![{_HE}])|\b(?:first|1st)\b|ה?ח(?:ם|מה) ביותר|הכי ח(?:ם|מה)|ה?קרה? ביותר|הכי קרה?|\b(?:hottest|coldest|top)\b",
+    (re.compile(rf"(?<![{_HE}])ו?ה(?:ראשון|ראשונה)(?![{_HE}])|\b(?:first|1st)\b|ה?ח(?:ם|מה) ביותר|הכי ח(?:ם|מה)|ה?קרה? ביותר|הכי קרה?|\b(?:hottest|coldest|top)\b",
                 re.IGNORECASE), 0),
-    (re.compile(rf"(?<![{_HE}])ה(?:שני|שנייה|שניה)(?![{_HE}])|\b(?:second|2nd)\b", re.IGNORECASE), 1),
-    (re.compile(rf"(?<![{_HE}])ה(?:שלישי|שלישית)(?![{_HE}])|\b(?:third|3rd)\b", re.IGNORECASE), 2),
-    (re.compile(rf"(?<![{_HE}])ה(?:רביעי|רביעית)(?![{_HE}])|\b(?:fourth|4th)\b", re.IGNORECASE), 3),
-    (re.compile(rf"(?<![{_HE}])ה(?:חמישי|חמישית)(?![{_HE}])|\b(?:fifth|5th)\b", re.IGNORECASE), 4),
-    (re.compile(rf"(?<![{_HE}])ה(?:אחרון|אחרונה)(?![{_HE}])|\blast\b", re.IGNORECASE), -1),
+    (re.compile(rf"(?<![{_HE}])ו?ה(?:שני|שנייה|שניה)(?![{_HE}])|\b(?:second|2nd)\b", re.IGNORECASE), 1),
+    (re.compile(rf"(?<![{_HE}])ו?ה(?:שלישי|שלישית)(?![{_HE}])|\b(?:third|3rd)\b", re.IGNORECASE), 2),
+    (re.compile(rf"(?<![{_HE}])ו?ה(?:רביעי|רביעית)(?![{_HE}])|\b(?:fourth|4th)\b", re.IGNORECASE), 3),
+    (re.compile(rf"(?<![{_HE}])ו?ה(?:חמישי|חמישית)(?![{_HE}])|\b(?:fifth|5th)\b", re.IGNORECASE), 4),
+    (re.compile(rf"(?<![{_HE}])ו?ה(?:אחרון|אחרונה)(?![{_HE}])|\blast\b", re.IGNORECASE), -1),
 ]
 
 # "form 2" / "טופס מספר 2": the number is a position, not a lottery number.
@@ -123,20 +132,23 @@ def _will_be(item: dict) -> Optional[list[int]]:
 def parse_reference(message: str, pending: Optional[dict] = None) -> Optional[dict]:
     """Read "the second form", "the first pair", "these", "it" from a message.
 
-    Returns {"kind", "size", "index"} or None. `pending` is the reference the
-    agent just asked about ("which one?"); a bare "2" or "the second" answers it.
+    Returns {"kind", "size", "index", "several"} or None. "several" is set
+    when the message names more than one result ("the forms", "the first and
+    the third"); one request saves one set, so that is asked about. `pending`
+    is the reference the agent just asked about ("which one?"); a bare "2" or
+    "the second" answers it.
     """
     msg = message or ""
     ref = None
-    for pattern, kind, size in _NOUNS:
-        if pattern.search(msg):
-            ref = {"kind": kind, "size": size, "index": None}
+    for one, many, kind, size in _NOUNS:
+        several = bool(many.search(msg))
+        if several or one.search(msg):
+            ref = {"kind": kind, "size": size, "index": None, "several": several}
             break
-    index = None
-    for pattern, idx in _ORDINALS:
-        if pattern.search(msg):
-            index = idx
-            break
+    if ref is None and _ANY_RE.search(msg):
+        ref = {"kind": "any", "size": None, "index": None, "several": False}
+    positions = [idx for pattern, idx in _ORDINALS if pattern.search(msg)]
+    index = positions[0] if positions else None
     if index is None:
         m = _NOUN_NUMBER_RE.search(msg) or (_BARE_NUMBER_RE.match(msg) if pending else None)
         if m:
@@ -144,8 +156,9 @@ def parse_reference(message: str, pending: Optional[dict] = None) -> Optional[di
     if ref is None or (pending and ref["kind"] == "any"):
         if not pending or index is None:
             return ref
-        ref = {"kind": pending.get("kind", "any"), "size": pending.get("size"), "index": None}
+        ref = {"kind": pending.get("kind", "any"), "size": pending.get("size"), "index": None, "several": False}
     ref["index"] = index
+    ref["several"] = ref["several"] or len(positions) > 1
     return ref
 
 
@@ -162,6 +175,8 @@ def resolve_reference(ref: dict, recent: Optional[list]) -> tuple[str, object]:
         if not items:
             continue
         index = ref.get("index")
+        if ref.get("several") and len(items) > 1:
+            return "ask", len(items)
         if index is None:
             if len(items) > 1:
                 return "ask", len(items)

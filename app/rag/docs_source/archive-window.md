@@ -29,8 +29,3 @@ Hot/cold patterns can change depending on the window:
 | "Hot pairs in the last year" | from = one year ago, to = today |
 | "Hot pairs in the last 100 draws" | from = date of 100th-most-recent draw |
 | "Patterns before 2015" | to = 2014-12-31 |
-
-## API mapping
-
-In the system, the archive window maps to the `DateWindow` proto field with
-`from` and `to` timestamps. Both the Statistics and Analyze tools accept it.

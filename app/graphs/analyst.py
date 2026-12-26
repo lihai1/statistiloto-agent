@@ -32,7 +32,7 @@ from app.graphs.common import (
     message_text,
 )
 from app.graphs.tool_parser import parse_tool_call
-from app.save_origin import LUCKY, is_explicit_lucky, origin_of, remember
+from app.save_origin import LUCKY, MAX_NUMBER, is_explicit_lucky, origin_of, remember
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +100,7 @@ def draft_analysis(state: AnalystState) -> dict:
             route="ambiguous_planner",
             language=lang,
             user_message=state["message"],
+            knowledge="\n".join(c["text"] for c in state.get("chunks") or []),
             authorized_tools=tools_str,
             history=hist,
         )
@@ -128,6 +129,11 @@ def draft_analysis(state: AnalystState) -> dict:
             if is_explicit_lucky(state["message"]):
                 category, will_be = LUCKY, None
             tool_args = _save_args({"numbers": numbers, "category": category, "will_be": will_be})
+            if not numbers or any(not 1 <= n <= MAX_NUMBER for n in numbers):
+                # The server would refuse this save: ask instead of pausing for approval.
+                planned_tool, tool_args = "none", {}
+                content = ("מספרי הלוטו הם בין 1 ל-37. אילו מספרים תרצה לשמור?" if lang == "he"
+                           else "Lotto numbers are between 1 and 37. Which numbers would you like to save?")
 
         log.info("[analyst.draft] SUCCESS user=%s session=%s planned_tool=%s", user_sub, session_id, planned_tool)
         return {

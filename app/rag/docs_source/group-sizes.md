@@ -27,9 +27,4 @@ and analyzes only the 6 regular numbers.
 - **Statistics page**: choose group size 1-6 to see frequency rankings.
 - **Analyze page**: enter your numbers; the system returns frequency groups for all
   subset sizes 1-6 of your selection.
-- **Generate page**: the system generates six-number combinations (group_size=6).
-
-## API mapping
-
-In the system, `group_size` maps to the `form_type` parameter in the Go lottery
-service. Both refer to the same concept: the size of the number group being analyzed.
+- **Generate page**: the system generates six-number combinations.
