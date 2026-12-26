@@ -6,9 +6,9 @@ In Statistiloto, "hot" and "cold" describe how often a number or group of number
 has appeared in past draws within a chosen archive window.
 
 - **Hot (חם)**: numbers or groups that appeared **more frequently** in the selected
-  historical period. In the system this maps to `strength=STRONG`.
+  historical period.
 - **Cold (קר)**: numbers or groups that appeared **less frequently** in the selected
-  historical period. In the system this maps to `strength=WEAK`.
+  historical period.
 
 ## Important disclaimer
 
@@ -24,13 +24,13 @@ each draw is independent.
 
 Hot/cold is a **view** on top of the generalized group-size statistics. You can look at:
 
-- Hot single numbers (group_size=1, strength=hot)
-- Cold single numbers (group_size=1, strength=cold)
-- Hot pairs (group_size=2, strength=hot)
-- Cold pairs (group_size=2, strength=cold)
-- Hot triples (group_size=3, strength=hot)
-- Cold triples (group_size=3, strength=cold)
-- ...and so on up to group_size=6.
+- Hot single numbers
+- Cold single numbers
+- Hot pairs
+- Cold pairs
+- Hot triples
+- Cold triples
+- ...and so on up to groups of six numbers.
 
 The archive window (טווח הגרלות) controls which historical draws are included.
 A narrower window (e.g. last 100 draws) may show different hot/cold patterns than

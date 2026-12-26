@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from app.capability import CapabilityConfig
 from app.domain_registry import get_disclaimer
+from app.save_origin import CATEGORY_KEYS
 
 
 def render_greeting(language: str = "en") -> str:
@@ -129,7 +130,13 @@ def render_statistics_result(groups: list, how_many: int, group_size: int, stren
     strength_word = "hot" if strength in ("hot", 2) else "cold" if strength in ("cold", 1) else str(strength)
 
     if language == "he":
-        lines = [f"ה-{len(groups)} {size_word} ה{strength_word}ים:"]
+        # "זוגות" and "מספרים" are masculine; the other group words are feminine.
+        masculine = group_size in (1, 2)
+        strength_he = {"hot": "החמים" if masculine else "החמות",
+                       "cold": "הקרים" if masculine else "הקרות"}.get(strength_word, strength_word)
+        size_he = {1: "המספרים הבודדים", 2: "הזוגות", 3: "השלשות", 4: "הרביעיות",
+                   5: "החמישיות", 6: "השישיות"}.get(group_size, "הקבוצות")
+        lines = [f"{len(groups)} {size_he} {strength_he}:"]
         for i, g in enumerate(groups, 1):
             nums = g.get("numbers", [])
             count = g.get("count", 0)
@@ -274,10 +281,26 @@ def render_structured_result(tool: str, result: dict, language: str = "en") -> s
     if tool == "list_saved_numbers":
         items = result if isinstance(result, list) else result.get("numbers", result.get("items", []))
         return render_saved_numbers_result(items, language)
+    if tool == "save_numbers":
+        return render_save_numbers_result(result, language)
     # Generic: avoid raw JSON, return a concise summary.
     if language == "he":
         return "הפעולה הושלמה. התוצאה זמינה במערכת."
     return "The action completed successfully. The result is available in the system."
+
+
+def render_save_numbers_result(result: dict, language: str = "en") -> str:
+    """Confirm a completed save, naming the saved numbers (zero LLM)."""
+    nums = " + ".join(str(n) for n in (result.get("numbers") or []))
+    cat = result.get("category")
+    head = "המספרים נשמרו בארנק שלך" if language == "he" else "Your numbers were saved to your wallet"
+    if not nums:
+        return head + "."
+    # The numbers go on a line of their own: the chat UI draws such a line as balls.
+    line = f"{head}:\n{nums}"
+    if cat and cat != "default" and cat not in CATEGORY_KEYS:
+        line += f" ({cat})"
+    return line
 
 
 def render_saved_numbers_result(items: list, language: str = "en") -> str:
@@ -294,7 +317,9 @@ def render_saved_numbers_result(items: list, language: str = "en") -> str:
         nums = " + ".join(str(n) for n in (item.get("numbers") or []))
         cat = item.get("category")
         line = f"{i}. {nums}"
-        if cat and cat != "default":
+        # The wallet's own category keys are not shown: their display names
+        # belong to the server, and the agent holds no copy of them.
+        if cat and cat != "default" and cat not in CATEGORY_KEYS:
             line += f" ({cat})"
         lines.append(line)
     return "\n".join(lines)

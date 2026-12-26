@@ -22,14 +22,17 @@ from app.llm.router import get_llm
 from app.llm.limiter import llm_invoke, llm_stream_invoke
 from app.metering import meter_llm
 from app.prompt_builder import build_prompt, format_run_data
+from app.renderer import render_structured_result
 from app.graphs.common import (
     format_history,
     append_history,
     make_retrieve_node,
     make_hitl_gate,
     emit_step,
+    message_text,
 )
 from app.graphs.tool_parser import parse_tool_call
+from app.save_origin import LUCKY, MAX_NUMBER, is_explicit_lucky, origin_of, remember
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +52,11 @@ class AnalystState(TypedDict):
     tool_args: Optional[dict]         # arguments for the planned tool
     tool_result: Optional[dict]
     response: Optional[str]
+    client_intent_hint: Optional[str]
+    # Shared with the supervisor: the last request and the number results shown.
+    prev_conversation_state: Optional[dict]
+    conversation_state: Optional[dict]
+    edit_note: Optional[str]            # why the last edit at the approval step was not applied
 
 
 retrieve_docs = make_retrieve_node("analyst")
@@ -67,6 +75,16 @@ def draft_analysis(state: AnalystState) -> dict:
     session_id = state["session_id"]
     hist_len = len(state.get("history", []))
     log.info("[analyst.draft] START user=%s session=%s history_len=%d", user_sub, session_id, hist_len)
+    from app.graphs.supervisor import _derive, _conv_state_update
+    from app.normalizer import FORM_GENERATION_RE, HEBREW_FORM_GENERATION_RE
+    req, res = _derive(state)
+    conv = _conv_state_update(req, state)
+    generates = bool(FORM_GENERATION_RE.search(state["message"]) or HEBREW_FORM_GENERATION_RE.search(state["message"]))
+    if res.tool == "save_numbers" and res.execution_ready and not generates:
+        # The numbers and their wallet category are already known from the
+        # message and the results shown earlier: plan the save without the LLM.
+        log.info("[analyst.draft] SAVE planned by code user=%s session=%s args=%s", user_sub, session_id, res.args)
+        return {"draft": "", "planned_tool": "save_numbers", "tool_args": _save_args(res.args), **conv}
     try:
         from app.llm.config_store import get_llm_with_tools
         from app.tools.registry import get_tool_definitions
@@ -83,6 +101,7 @@ def draft_analysis(state: AnalystState) -> dict:
             route="ambiguous_planner",
             language=lang,
             user_message=state["message"],
+            knowledge="\n".join(c["text"] for c in state.get("chunks") or []),
             authorized_tools=tools_str,
             history=hist,
         )
@@ -93,7 +112,7 @@ def draft_analysis(state: AnalystState) -> dict:
         authorized_defs = [d for d in all_defs if d["name"] in cfg.allowed_tools]
         llm_with_tools = get_llm_with_tools(llm, authorized_defs)
         resp = llm_invoke(llm_with_tools, prompt)
-        content = resp.content if hasattr(resp, "content") else str(resp)
+        content = message_text(resp)
 
         # Try native parsing first (from AIMessage.tool_calls), fall back to text.
         planned_tool, tool_args = parse_tool_call_native(resp)
@@ -103,8 +122,23 @@ def draft_analysis(state: AnalystState) -> dict:
         if planned_tool and planned_tool.lower() == "none":
             planned_tool = "none"
 
+        if planned_tool == "save_numbers":
+            # The LLM chose to save: the category still comes from the code.
+            recent = conv["conversation_state"]["recent_results"]
+            numbers = [n for n in (tool_args or {}).get("numbers") or [] if isinstance(n, int)]
+            category, will_be = origin_of(numbers, recent)
+            if is_explicit_lucky(state["message"]):
+                category, will_be = LUCKY, None
+            tool_args = _save_args({"numbers": numbers, "category": category, "will_be": will_be})
+            if not numbers or any(not 1 <= n <= MAX_NUMBER for n in numbers):
+                # The server would refuse this save: ask instead of pausing for approval.
+                planned_tool, tool_args = "none", {}
+                content = ("מספרי הלוטו הם בין 1 ל-37. אילו מספרים תרצה לשמור?" if lang == "he"
+                           else "Lotto numbers are between 1 and 37. Which numbers would you like to save?")
+
         log.info("[analyst.draft] SUCCESS user=%s session=%s planned_tool=%s", user_sub, session_id, planned_tool)
         return {
+            **conv,
             "draft": content,
             "planned_tool": planned_tool,
             "tool_args": tool_args,
@@ -114,6 +148,14 @@ def draft_analysis(state: AnalystState) -> dict:
     except Exception as e:
         log.error("[analyst.draft] ERROR user=%s session=%s msg=%s", user_sub, session_id, e, exc_info=True)
         raise
+
+
+def _save_args(args: dict) -> dict:
+    """The arguments of a save: numbers, category and, for a form, its strong number."""
+    out = {"numbers": args.get("numbers") or [], "category": args.get("category") or LUCKY}
+    if args.get("will_be"):
+        out["will_be"] = args["will_be"]
+    return out
 
 
 def _analyst_interrupt_fields(state: AnalystState) -> dict:
@@ -152,6 +194,26 @@ def execute_tool(state: AnalystState) -> dict:
         return {"tool_result": {"error": str(e), "tool": planned_tool}}
 
 
+# Tools whose result is rendered by a fixed template in app/renderer.py.
+_TEMPLATE_TOOLS = frozenset({
+    "save_numbers", "list_saved_numbers", "get_statistics", "generate_form", "analyze", "simulate",
+})
+
+
+def _render_template(tool: str, result, args: dict, lang: str) -> str:
+    """Render a tool result with its fixed template (zero LLM)."""
+    if tool == "get_statistics" and isinstance(result, dict) and "error" not in result:
+        # The heading names the group size and hot/cold, which are in the
+        # request, not in the result.
+        asked = {
+            "how_many": args.get("how_many", 10),
+            "group_size": args.get("group_size", args.get("form_type", 2)),
+            "strength": args.get("strength", "hot"),
+        }
+        result = {**asked, **result}
+    return render_structured_result(tool, result, lang)
+
+
 @meter_llm
 def finalize(state: AnalystState) -> dict:
     """Set the final response from the draft, incorporating tool results if any.
@@ -169,7 +231,13 @@ def finalize(state: AnalystState) -> dict:
     lang = state.get("lang") or "en"
 
     resp = None
-    if tool_result:
+    if planned_tool in _TEMPLATE_TOOLS and isinstance(tool_result, (dict, list)):
+        # These results have a fixed template: use it instead of asking the
+        # LLM to describe them. The template names what the numbers are and
+        # puts each number group on its own line, which the chat UI draws as
+        # balls; LLM wording left lottery numbers inside sentences.
+        response = _render_template(planned_tool, tool_result, state.get("tool_args") or {}, lang)
+    elif tool_result:
         # Invoke the LLM to format the tool result into readable text.
         try:
             llm = get_llm()
@@ -184,7 +252,7 @@ def finalize(state: AnalystState) -> dict:
             )
             # .stream() so /chat/stream emits token events for this node.
             resp = llm_stream_invoke(llm, prompt)
-            response = resp.content if hasattr(resp, "content") else str(resp)
+            response = message_text(resp)
         except Exception as e:
             log.error("[analyst.finalize] LLM formatting failed: %s — using raw result", e)
             response = f"{draft}\n\nTool result: {tool_result}"
@@ -192,8 +260,14 @@ def finalize(state: AnalystState) -> dict:
         response = draft
 
     updated_history = append_history(state, response)
+    conv = state.get("conversation_state")
+    shown = {}
+    if conv and isinstance(tool_result, dict):
+        # Remember the numbers this answer showed, for a later "save the second form".
+        shown = {"conversation_state": {**conv, "recent_results": remember(conv.get("recent_results"), planned_tool or "", tool_result)}}
     log.info("[analyst.finalize] SUCCESS user=%s session=%s response_len=%d", user_sub, session_id, len(response))
     return {
+        **shown,
         "response": response,
         "history": updated_history,
         "_usage": getattr(resp, "usage_metadata", None) if tool_result else None,

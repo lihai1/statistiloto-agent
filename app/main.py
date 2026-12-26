@@ -29,7 +29,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, ConfigDict
 
 from app.config.settings import get_settings
-from app.llm.config_store import get_llm_store, set_llm_store, LLMConfigStore, LLMConfig, build_llm, MASKED_API_KEY, mask_api_key
+from app.llm.config_store import get_llm_store, set_llm_store, LLMConfigStore, LLMConfig, build_llm, MASKED_API_KEY, mask_api_key, protect_api_key, ApiKeyEncryptionError, encrypt_stored_api_keys
 from app.llm.router import set_llm_override, reset_llm_override
 from app.security import (
     TokenClaims,
@@ -40,6 +40,16 @@ from app.security import (
 log = logging.getLogger(__name__)
 
 app = FastAPI(title="statistiloto-agent", version="0.1.0")
+
+
+def _api_key_for_storage(api_key: str | None) -> str | None:
+    """Encrypt an API key for the DB; 400 when it cannot be stored safely."""
+    if api_key is None:
+        return None
+    try:
+        return protect_api_key(api_key)
+    except ApiKeyEncryptionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 # ── Request/Response models ──────────────────────────────────
 
@@ -127,6 +137,22 @@ async def startup():
     store.start_poller()
     log.info("Agent service started (LLM provider=%s model=%s)",
              store.get_config().provider, store.get_config().model)
+
+    # Encrypt API keys that were stored in plain text before encryption at
+    # rest existed. Best-effort: a failure must not block startup.
+    try:
+        from app.rag.store import get_pool
+        encrypt_stored_api_keys(get_pool())
+    except Exception as e:
+        log.warning("Could not check stored LLM API keys for encryption: %s", e)
+
+    # Exact cost column, and prices for usage recorded before a price list existed.
+    try:
+        from app.metering import ensure_cost_precision_and_reprice
+        from app.rag.store import get_pool
+        ensure_cost_precision_and_reprice(get_pool())
+    except Exception as e:
+        log.warning("Could not update token usage costs: %s", e)
 
     # Ensure trusted local Ollama models exist (pull missing ones in the
     # background — pulls can be GBs and must not block startup).
@@ -436,6 +462,7 @@ def _extract_paused_action(final_state) -> dict | None:
                         "tool": value.get("planned_tool"),
                         "args": value.get("tool_args", {}),
                         "prompt": value.get("prompt"),
+                        "note": value.get("note"),
                     }
     except Exception as e:
         log.warning("[stream] Failed to extract paused action: %s", e)
@@ -739,6 +766,7 @@ async def _static_sse(message: str, thread_id: str):
 async def approve(req: ApproveRequest, claims: TokenClaims = Depends(get_current_user)):
     """Resume a paused HITL thread with a human decision."""
     log.info("[approve] START user=%s session=%s approved=%s", claims.sub, req.session_id, req.approved)
+    _refuse_edit_from_non_admin(req, claims, "approve")
 
     budget_msg = _enforce_budget(claims)
     if budget_msg is not None:
@@ -767,9 +795,33 @@ async def approve(req: ApproveRequest, claims: TokenClaims = Depends(get_current
             detail=f"Agent error: {error_type}: {error_msg}",
         )
 
+    if isinstance(result, dict) and "__interrupt__" in result:
+        # An edit changed the action (or could not): it waits for approval again.
+        log.info("[approve] PAUSED again user=%s session=%s", claims.sub, req.session_id)
+        paused_state = None
+        try:
+            paused_state = await graph.aget_state(config)
+        except Exception:
+            pass
+        return {"paused": True, "thread_id": thread_id, "action": _extract_paused_action(paused_state)}
+
     response = result.get("response") if isinstance(result, dict) else None
     log.info("[approve] SUCCESS user=%s session=%s approved=%s response_len=%d", claims.sub, req.session_id, req.approved, len(response) if response else 0)
     return {"response": response}
+
+
+def _refuse_edit_from_non_admin(req: "ApproveRequest", claims: TokenClaims, endpoint: str) -> None:
+    """Only an admin may replace the arguments of a paused write tool.
+
+    `edited` replaces the tool arguments the user was shown, so it is allowed
+    only for a caller whose verified token is admin. The refusal happens
+    before the graph resumes, so the action stays paused and can still be
+    approved or rejected as it is.
+    """
+    if (req.edited or "").strip() and claims.tier != "admin":
+        log.warning("[%s] DENY edit of paused action user=%s tier=%s session=%s",
+                    endpoint, claims.sub, claims.tier, req.session_id)
+        raise HTTPException(status_code=403, detail="Only an admin can edit a paused action. Approve or reject it as it is.")
 
 
 @app.post("/approve/stream")
@@ -779,6 +831,7 @@ async def approve_stream(req: ApproveRequest, request: Request, claims: TokenCla
     Same Accept-header transport contract and event schema as /chat/stream.
     """
     log.info("[approve.stream] START user=%s session=%s approved=%s", claims.sub, req.session_id, req.approved)
+    _refuse_edit_from_non_admin(req, claims, "approve.stream")
 
     budget_msg = _enforce_budget(claims)
     if budget_msg is not None:
@@ -843,6 +896,8 @@ async def set_llm_config(req: LLMConfigRequest, claims: TokenClaims = Depends(re
                 "SELECT api_key FROM agent.llm_config WHERE is_active = TRUE LIMIT 1"
             ).fetchone()
             api_key = row[0] if row else ""
+        else:
+            api_key = _api_key_for_storage(api_key)
         # Deactivate all existing configs, then insert the new active one.
         conn.execute("UPDATE agent.llm_config SET is_active = FALSE WHERE is_active = TRUE")
         conn.execute(
@@ -919,7 +974,7 @@ async def create_llm_config(req: LLMConfigRequest, claims: TokenClaims = Depends
                RETURNING id""",
             # A masked key on a brand-new config means "no key".
             (name, req.provider, req.model, req.base_url,
-             "" if req.api_key == MASKED_API_KEY else req.api_key,
+             "" if req.api_key == MASKED_API_KEY else _api_key_for_storage(req.api_key),
              timeout, num_predict, req.context_window_size, claims.sub, time.time()),
         ).fetchone()
         config_id = row[0] if row else None
@@ -952,7 +1007,9 @@ async def update_llm_config(config_id: int, req: LLMConfigRequest, claims: Token
                        context_window_size = %s,
                        updated_by = %s, updated_at = %s
                  WHERE id = %s RETURNING id, is_active""",
-            (name, req.provider, req.model, req.base_url, req.api_key, MASKED_API_KEY, timeout, num_predict, req.context_window_size, claims.sub, time.time(), config_id),
+            (name, req.provider, req.model, req.base_url,
+             req.api_key if req.api_key == MASKED_API_KEY else _api_key_for_storage(req.api_key),
+             MASKED_API_KEY, timeout, num_predict, req.context_window_size, claims.sub, time.time(), config_id),
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail=f"Config {config_id} not found")
@@ -1140,12 +1197,9 @@ _OPENAI_MODELS = [
 ]
 
 _ANTHROPIC_MODELS = [
-    "claude-opus-4-20250514",
-    "claude-sonnet-4-20250514",
-    "claude-3-7-sonnet-20250219",
-    "claude-3-5-sonnet-20241022",
-    "claude-3-5-haiku-20241022",
-    "claude-3-opus-20240229",
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
+    "claude-haiku-5-5",
 ]
 
 
@@ -1164,9 +1218,10 @@ async def list_llm_models(
       3. the default ``http://ollama:11434``.
     This ensures Ollama models are fetched from the correct server even when
     a non-Ollama config is currently active.
-    For Gemini, OpenAI, and Anthropic, returns a static list of known models
-    with an empty ``capabilities`` array (capabilities are not surfaced for
-    non-Ollama providers).
+    For Anthropic, queries Anthropic's model list with a stored Anthropic API
+    key, and falls back to a static list when no key is stored or the call
+    fails. For Gemini and OpenAI, returns a static list of known models.
+    Non-Ollama providers get an empty ``capabilities`` array.
 
     Response shape::
 
@@ -1180,7 +1235,7 @@ async def list_llm_models(
     if provider == "openai":
         return {"provider": "openai", "models": [{"name": m, "size": 0, "capabilities": []} for m in _OPENAI_MODELS]}
     if provider == "anthropic":
-        return {"provider": "anthropic", "models": [{"name": m, "size": 0, "capabilities": []} for m in _ANTHROPIC_MODELS]}
+        return {"provider": "anthropic", "models": await _list_anthropic_models()}
     if provider == "mock":
         return {"provider": "mock", "models": [{"name": "fake-list", "size": 0, "capabilities": []}]}
     raise HTTPException(status_code=400, detail=f"Unknown provider: {provider}")
@@ -1210,6 +1265,73 @@ def _parse_ollama_tags(data: dict) -> list[dict]:
             size = 0
         models.append({"name": name, "size": size, "capabilities": [str(c) for c in caps]})
     return models
+
+
+def _parse_anthropic_models(data: dict) -> list[dict]:
+    """Parse Anthropic ``GET /v1/models`` JSON into ``[{name, size, capabilities}]``.
+
+    Pure helper (no I/O). Keeps the API's order, which is newest first.
+    """
+    models = []
+    for m in (data.get("data") or []) if isinstance(data, dict) else []:
+        name = m.get("id") if isinstance(m, dict) else None
+        if name:
+            models.append({"name": str(name), "size": 0, "capabilities": []})
+    return models
+
+
+def _stored_anthropic_key() -> tuple[str, str]:
+    """Return ``(api_key, base_url)`` of a stored Anthropic config, active one first.
+
+    ``("", "")`` when none is stored or the key cannot be read.
+    """
+    from app.llm.config_store import resolve_api_key
+    from app.rag.store import get_pool
+    try:
+        with get_pool().connection() as conn:
+            rows = conn.execute(
+                "SELECT api_key, base_url FROM agent.llm_config "
+                "WHERE provider = 'anthropic' AND COALESCE(api_key, '') <> '' "
+                "ORDER BY is_active DESC, updated_at DESC"
+            ).fetchall()
+        for api_key, base_url in rows:
+            try:
+                key = resolve_api_key(api_key)
+            except ApiKeyEncryptionError:
+                continue
+            if key:
+                return key, base_url or ""
+    except Exception as e:
+        log.warning("[llm-models] Could not read a stored Anthropic key: %s", type(e).__name__)
+    return "", ""
+
+
+async def _list_anthropic_models() -> list[dict]:
+    """List Claude models from Anthropic, or the static list as a fallback.
+
+    The live list needs an API key, so it is used only when an Anthropic
+    config with a readable key is stored. Never logs the key.
+    """
+    import httpx
+    fallback = [{"name": m, "size": 0, "capabilities": []} for m in _ANTHROPIC_MODELS]
+    api_key, base_url = _stored_anthropic_key()
+    if not api_key:
+        return fallback
+    base_url = (base_url or "https://api.anthropic.com").rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{base_url}/v1/models",
+                headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+                params={"limit": 1000},
+            )
+        if resp.status_code != 200:
+            log.warning("[llm-models] Anthropic model list returned HTTP %s, using the static list", resp.status_code)
+            return fallback
+        return _parse_anthropic_models(resp.json()) or fallback
+    except Exception as e:
+        log.warning("[llm-models] Failed to query Anthropic models (%s), using the static list", type(e).__name__)
+        return fallback
 
 
 async def _list_ollama_models(base_url: str | None = None) -> list[dict]:

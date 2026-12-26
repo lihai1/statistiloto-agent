@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS agent.token_usage (
     model             TEXT NOT NULL,
     prompt_tokens     INT  NOT NULL DEFAULT 0,
     completion_tokens INT  NOT NULL DEFAULT 0,
-    cost_usd          NUMERIC(10,4) NOT NULL DEFAULT 0,
+    cost_usd          NUMERIC(16,8),  -- NULL = no known price for the model
     ts                DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_token_usage_user_ts ON agent.token_usage (user_sub, ts);

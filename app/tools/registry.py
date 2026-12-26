@@ -10,6 +10,8 @@ without HITL.
 
 from __future__ import annotations
 
+from app.save_origin import CATEGORY_KEYS
+
 # Tools that write/update/delete data → always require HITL approval before executing.
 WRITE_TOOLS = frozenset({
     "save_numbers",       # POST to Java BFF → writes saved numbers to DB
@@ -111,7 +113,8 @@ _TOOL_DEFINITIONS: list[dict] = [
             "type": "object",
             "properties": {
                 "numbers": {"type": "array", "items": {"type": "integer"}, "description": "The numbers to save (1-99)."},
-                "category": {"type": "string", "description": "Optional category label (default 'default')."},
+                "category": {"type": "string", "enum": list(CATEGORY_KEYS),
+                             "description": "Wallet category. The system sets it from where the numbers came from; leave it out."},
             },
             "required": ["numbers"],
         },

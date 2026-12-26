@@ -105,6 +105,8 @@ sequenceDiagram
     BFF-->>User: Show approval dialog (tool name + args)
 
     User->>BFF: Approve / Reject / Edit
+    Note over BFF,Agent: edited is admin only, others get 403 and the thread stays paused
+    Note over Agent,Graph: with edited the tool does not run, the graph pauses again with the new args (or a note)
     BFF->>Agent: POST /approve {session_id, approved, edited}
     Agent->>Graph: graph.invoke(Command(resume={approved, edited}), config)
     Graph->>Graph: Resume from interrupt point

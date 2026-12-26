@@ -98,8 +98,12 @@ HEBREW_SIMULATE_RE = re.compile(
 )
 
 # ── Admin operation keyword regexes ──────────────────────────
+# A save request: a save verb with what to save. "save" alone also takes a
+# reference to a shown result ("the first pair", "these", "it") or bare numbers.
 ADMIN_SAVE_RE = re.compile(
-    r"\b(save|keep|store)s?\b.{0,50}(numbers?|form|combination)\b",
+    r"\b(save|keep|store)s?\b.{0,50}(numbers?|form|combination)\b|"
+    r"\bsave\b.{0,50}\b(forms|combinations|pairs?|triples?|triplets?|trios?|quads?|quints?|groups?|sets?|these|those|them|it|this|that|one)\b|"
+    r"^\s*(?:please\s+)?save\b[^.?!\n]{0,30}?\b\d{1,2}\b",
     re.IGNORECASE,
 )
 LIST_SAVED_RE = re.compile(
@@ -110,8 +114,11 @@ LIST_SAVED_RE = re.compile(
 HEBREW_LIST_SAVED_RE = re.compile(
     r"(מספרים\s*שמורים|השמורים\s*שלי|שמורים\s*שלי|רשימת\s*מספרים|המספרים\s*של\s*הארנק)",
 )
+_HE_SAVE_VERB = r"(?<![א-ת])(?:שמור|שמרי|תשמור|תשמרי|לשמור)(?![א-ת])"
 HEBREW_ADMIN_SAVE_RE = re.compile(
-    r"(שמור|שמרי|תשמור|תשמרי|שמירת|שמירה).{0,50}(מספרים|טופס|צירוף)",
+    r"(שמור|שמרי|תשמור|תשמרי|שמירת|שמירה).{0,50}(מספרים|טופס|צירוף)|"
+    + _HE_SAVE_VERB + r".{0,50}(מספרי|טפסים|צירופים|זוגות|שלשות|שלישיות|רביעיות|חמישיות|קבוצות|זוג|שלשה|שלישיי?ה|רביעיי?ה|חמישיי?ה|קבוצה|אלה|אלו|אותם|אותן|אותו|אותה|זה|זאת)(?![א-ת])|"
+    + _HE_SAVE_VERB + r"[^.?!\n]{0,30}?(?<!\d)\d{1,2}(?!\d)",
     re.IGNORECASE,
 )
 ADMIN_AUDIT_RE = re.compile(
@@ -179,6 +186,8 @@ class ConversationState:
     answer even without conversational markers like "and" / "also".
     """
     last_request: Optional["NormalizedRequest"] = None
+    # Number results shown earlier in the conversation (see app.save_origin).
+    recent_results: list = field(default_factory=list)
 
     def is_followup(self, message: str) -> bool:
         """Detect follow-up indicators in the message.
@@ -203,6 +212,10 @@ class ConversationState:
 
         # Clarification answer: last request asked a question, reply is short.
         last = self.last_request
+        if last and last.missing_hint and last.operation == "save_numbers":
+            # Only numbers or a position ("2", "the second") answer a save
+            # question; a new request or "thanks" is not swallowed as one.
+            return _answers_save_question(msg)
         if last and last.missing_hint:
             word_count = len(msg.split())
             if word_count <= 6:
@@ -271,7 +284,9 @@ class NormalizedRequest:
     content: Optional[str] = None           # for edit_file content
     old_string: Optional[str] = None        # for edit_file patch
     new_string: Optional[str] = None        # for edit_file patch
-    category: Optional[str] = None          # for save_numbers
+    category: Optional[str] = None          # for save_numbers (a key of app.save_origin)
+    will_be: Optional[list[int]] = None     # for save_numbers: a form's strong number
+    save_ref: Optional[dict] = None         # for save_numbers: the reference the agent asked about
     confidence: float = 0.0                 # semantic interpretation certainty [0,1]
     trivial_kind: Optional[str] = None      # "greeting" | "capabilities" | "goodbye"
     is_followup: bool = False               # follow-up indicator present?
@@ -804,17 +819,8 @@ def normalize(
         if admin_op:
             operation = admin_op
             provenance["operation"] = "message"
-        # Extract category for save_numbers
-        if operation == "save_numbers":
-            category = "default"
-            m = re.search(r"\b(?:as|under|category)\s+(\w+)", message, re.IGNORECASE)
-            if m:
-                category = m.group(1)
-            provenance["category"] = "default"
-        else:
-            category = None
-    else:
-        category = None
+    # The category of a save is set by _resolve_save, from where the numbers came.
+    category = None
 
     # Compute confidence: clear operation identification with some entities.
     has_required = operation is not None
@@ -861,4 +867,104 @@ def normalize(
     # Apply conservative state inheritance
     request = _apply_state_inheritance(request, conversation)
 
+    if request.operation == "save_numbers":
+        _resolve_save(request, conversation)
+
     return request
+
+
+def _resolve_save(request: NormalizedRequest, conversation: Optional[ConversationState]) -> None:
+    """Settle what a save request saves and in which wallet category.
+
+    The numbers are the ones in the message, or the shown result the message
+    points at ("the second form", "the first pair", "these"). The category
+    follows from where the numbers came from (app.save_origin); the user
+    calling them lucky numbers wins. When several shown results fit and the
+    user did not say which, the request asks instead of guessing.
+    """
+    from app import save_origin
+
+    msg = request.raw_message
+    recent = conversation.recent_results if conversation else []
+    last = conversation.last_request if conversation else None
+    pending = last.save_ref if (request.is_followup and last and last.operation == "save_numbers") else None
+    request.save_ref = None
+    request.will_be = None
+    request.category = None
+    # "pair", "hottest" or "form 2" name what to save here; they are not parameters.
+    request.group_size = request.strength = request.how_many = None
+
+    if FORM_GENERATION_RE.search(msg) or HEBREW_FORM_GENERATION_RE.search(msg):
+        # "generate ... and save": the numbers do not exist yet.
+        return
+
+    numbers = request.numbers or []
+    if len(numbers) == 1 and _COUNT_OF_NUMBERS_RE.search(msg):
+        # "save me 5 numbers": a count, not a lottery number.
+        numbers, request.numbers = [], None
+    ref = save_origin.parse_reference(msg, pending)
+    # A number next to "forms" or "pairs" counts or picks results; it is not a lottery number.
+    points_at_result = ref is not None and (
+        not numbers or ref["several"] or (len(numbers) == 1 and (ref["kind"] != "any" or pending))
+    )
+    if points_at_result:
+        status, found = save_origin.resolve_reference(ref, recent)
+        if status == "ok":
+            request.numbers = found["numbers"]
+            request.will_be = found["will_be"]
+            request.category = found["category"]
+            request.param_provenance["numbers"] = "reference"
+            request.missing_hint = None
+        else:
+            request.numbers = None
+            if status == "ask":
+                request.save_ref = {"kind": ref["kind"], "size": ref["size"]}
+                request.missing_hint = _which_one_hint(found, request.language)
+            else:
+                request.missing_hint = _SAVE_WHICH_NUMBERS[request.language == "he"]
+    elif numbers:
+        request.category, request.will_be = save_origin.origin_of(numbers, recent)
+        request.missing_hint = None
+    else:
+        request.missing_hint = _SAVE_WHICH_NUMBERS[request.language == "he"]
+
+    if request.numbers and any(not 1 <= n <= save_origin.MAX_NUMBER for n in request.numbers):
+        # The server refuses these; say so before asking for approval.
+        request.numbers = None
+        request.missing_hint = _SAVE_OUT_OF_RANGE[request.language == "he"]
+
+    if request.numbers and save_origin.is_explicit_lucky(msg):
+        request.category, request.will_be = save_origin.LUCKY, None
+    if request.category:
+        request.param_provenance["category"] = "origin"
+
+
+def _answers_save_question(message: str) -> bool:
+    """True when a short reply answers "which numbers?" or "which one?"."""
+    from app import save_origin
+
+    if len(message.split()) > 6:
+        return False
+    kind, _ = _classify_request_kind(message, _detect_language(message))
+    if kind in ("trivial", "form_generation", "simulation", "admin_operation", "domain_explanation"):
+        return False
+    ref = save_origin.parse_reference(message, {"kind": "any", "size": None})
+    if ref is not None and ref.get("index") is not None:
+        return True
+    return bool(_extract_numbers(message)) and kind not in ("statistics", "number_analysis")
+
+
+_COUNT_OF_NUMBERS_RE = re.compile(r"(?<!\d)\d{1,2}\s+(?:מספרים|numbers)(?![א-תa-z])", re.IGNORECASE)
+_SAVE_OUT_OF_RANGE = (
+    "Lotto numbers are between 1 and 37, so I can't save these. Which numbers would you like to save?",
+    "מספרי הלוטו הם בין 1 ל-37, ולכן אי אפשר לשמור את המספרים האלה. אילו מספרים תרצה לשמור?",
+)
+_SAVE_WHICH_NUMBERS = ("Which numbers would you like to save?", "אילו מספרים תרצה לשמור?")
+
+
+def _which_one_hint(count: int, language: str) -> str:
+    if language == "he":
+        return (f"אפשר לשמור סט אחד בכל בקשה, ובתשובה האחרונה יש {count} אפשרויות. "
+                "איזו מהן לשמור? לדוגמה: השנייה, או 2.")
+    return (f"I save one set per request, and the last answer has {count} options. "
+            "Which one should I save? For example: the second, or 2.")

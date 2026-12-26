@@ -42,6 +42,7 @@ services:
       KEYCLOAK_ISSUER: ""
       JWT_VERIFY: "false"
       AGENT_LOG_LEVEL: DEBUG
+      LLM_KEY_ENCRYPTION_KEY: ${LLM_KEY_ENCRYPTION_KEY:-}
     volumes: ["./app:/app/app"]
     ports: ["8000:8000"]
     depends_on:

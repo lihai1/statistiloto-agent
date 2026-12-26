@@ -24,7 +24,7 @@ from app.llm.router import get_llm
 from app.llm.limiter import llm_invoke, llm_stream_invoke
 from app.metering import meter_llm
 from app.prompt_builder import build_prompt, format_run_data
-from app.graphs.common import format_history, append_history, make_retrieve_node, make_hitl_gate, emit_step
+from app.graphs.common import format_history, append_history, make_retrieve_node, make_hitl_gate, emit_step, message_text
 from app.graphs.tool_parser import parse_tool_call
 
 log = logging.getLogger(__name__)
@@ -111,6 +111,7 @@ class AdminOpsState(TypedDict):
     tool_result: Optional[dict]
     response: Optional[str]
     draft: Optional[str]
+    edit_note: Optional[str]            # why the last edit at the approval step was not applied
 
 
 def _extract_app_path(text: str) -> str | None:
@@ -161,6 +162,7 @@ def plan_action(state: AdminOpsState) -> dict:
             route="ambiguous_planner",
             language=lang,
             user_message=state["message"],
+            knowledge="\n".join(c["text"] for c in state.get("chunks") or []),
             authorized_tools=tools_str,
             history=hist,
         )
@@ -184,7 +186,7 @@ def plan_action(state: AdminOpsState) -> dict:
         authorized_defs = [d for d in all_defs if d["name"] in cfg.allowed_tools]
         llm_with_tools = get_llm_with_tools(llm, authorized_defs)
         resp = llm_invoke(llm_with_tools, prompt)
-        content = resp.content if hasattr(resp, "content") else str(resp)
+        content = message_text(resp)
 
         # Try native parsing first (from AIMessage.tool_calls), fall back to text.
         planned_tool, tool_args = parse_tool_call_native(resp)
@@ -323,7 +325,7 @@ def finalize(state: AdminOpsState) -> dict:
         )
         # .stream() so /chat/stream emits token events for this node.
         resp = llm_stream_invoke(llm, prompt)
-        response = resp.content if hasattr(resp, "content") else str(resp)
+        response = message_text(resp)
     except Exception as e:
         log.error("[admin_ops.finalize] LLM formatting failed: %s — using summary", e)
         # Fallback: brief summary instead of raw JSON

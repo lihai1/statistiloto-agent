@@ -12,16 +12,16 @@ to produce combinations.
 2. It ranks numbers and groups by historical frequency.
 3. It generates combinations that are **non-winning** — i.e. combinations that
    have not appeared as a winning draw in the historical archive.
-4. You can include "lucky numbers" (will_be) that must appear in every generated
+4. You can include "lucky numbers" that must appear in every generated
    form.
 
-## Parameters
+## What you can choose
 
-- `how_many`: number of forms to generate.
-- `form_type`: the systematic form size (default 6 = regular lotto).
-- `will_be`: lucky numbers to include in every form.
-- `strength`: whether to bias toward frequent (hot) or infrequent (cold) numbers.
-- `window`: optional archive window for the frequency tree.
+- How many forms to generate.
+- The form size (6 numbers is a regular lotto form; larger sizes are systematic forms).
+- Lucky numbers that must appear in every generated form.
+- Whether to lean toward frequent (hot) or infrequent (cold) numbers.
+- An optional archive window: the range of past draws the frequencies are taken from.
 
 ## Important note
 

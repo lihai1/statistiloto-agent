@@ -58,6 +58,7 @@ from app.renderer import (
     render_multi_request,
 )
 from app.tool_executor import execute_tool
+from app.save_origin import remember
 from app.domain_registry import detect_topic, explain
 from app.free_tier_llm import is_free_llm_enabled
 from app.graphs.common import append_history, emit_step
@@ -116,12 +117,14 @@ def _build_conversation_state(prev: dict | None) -> ConversationState | None:
     """Reconstruct a ConversationState from the previous checkpoint's dict."""
     if not prev or not isinstance(prev, dict):
         return None
+    recent = prev.get("recent_results")
+    recent = recent if isinstance(recent, list) else []
     last_req_dict = prev.get("last_request")
     if not last_req_dict or not isinstance(last_req_dict, dict):
-        return None
+        return ConversationState(recent_results=recent) if recent else None
     try:
         last_req = NormalizedRequest(**last_req_dict)
-        return ConversationState(last_request=last_req)
+        return ConversationState(last_request=last_req, recent_results=recent)
     except Exception:
         return None
 
@@ -309,15 +312,21 @@ def route(state: SupervisorState) -> str:
     return "analyst"
 
 
-def _conv_state_update(req: NormalizedRequest) -> dict:
+def _conv_state_update(req: NormalizedRequest, state: Optional[dict] = None,
+                       tool: Optional[str] = None, result=None) -> dict:
     """Build a conversation_state update dict for the checkpointer.
 
     Phase 6: persists the current normalized request so the next turn
-    can detect follow-ups and inherit compatible parameters.
+    can detect follow-ups and inherit compatible parameters. It also carries
+    the number results shown so far, plus `result` when this turn showed one,
+    so a later save can tell where its numbers came from.
     """
+    state = state or {}
+    prev = state.get("conversation_state") or state.get("prev_conversation_state") or {}
     return {
         "conversation_state": {
             "last_request": req.__dict__,
+            "recent_results": remember(prev.get("recent_results"), tool or "", result),
         }
     }
 
@@ -338,14 +347,14 @@ def direct_trivial(state: SupervisorState) -> dict:
         resp = render_capabilities(tier, lang)
     else:
         resp = render_greeting(lang)
-    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def direct_out_of_scope(state: SupervisorState) -> dict:
     emit_step("direct_out_of_scope")
     req, _ = _derive(state)
     resp = render_out_of_scope(req.language)
-    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def direct_generic(state: SupervisorState) -> dict:
@@ -357,7 +366,7 @@ def direct_generic(state: SupervisorState) -> dict:
     emit_step("direct_generic")
     req, _ = _derive(state)
     resp = render_free_generic(req.language)
-    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def direct_domain(state: SupervisorState) -> dict:
@@ -366,14 +375,14 @@ def direct_domain(state: SupervisorState) -> dict:
     req, _ = _derive(state)
     topic = detect_topic(state.get("message", ""))
     resp = explain(topic, req.language) if topic else render_free_generic(req.language)
-    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def direct_clarify(state: SupervisorState) -> dict:
     emit_step("direct_clarify")
     req, res = _derive(state)
     resp = render_missing(res.missing_hint, req.language)
-    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def direct_unauthorized(state: SupervisorState) -> dict:
@@ -381,7 +390,7 @@ def direct_unauthorized(state: SupervisorState) -> dict:
     req, res = _derive(state)
     tier = state.get("tier", "free")
     resp = render_unauthorized(res.tool, tier, req.language)
-    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def direct_multi_request(state: SupervisorState) -> dict:
@@ -391,7 +400,7 @@ def direct_multi_request(state: SupervisorState) -> dict:
     lang = req.language
     requests = _detect_multiple_requests(state.get("message", ""))
     resp = render_multi_request(requests, lang)
-    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+    return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def direct_tool(state: SupervisorState) -> dict:
@@ -403,20 +412,21 @@ def direct_tool(state: SupervisorState) -> dict:
 
     if not res or not res.tool or not res.args:
         resp = render_missing(None, lang)
-        return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+        return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
     try:
         result = execute_tool(res.tool, res.args, jwt_token)
         resp = render_structured_result(res.tool, result, lang)
-        return {"tool_result": result, "response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+        return {"tool_result": result, "response": resp, "history": append_history(state, resp),
+                **_conv_state_update(req, state, res.tool, result)}
     except PermissionError as e:
         log.warning("[supervisor.direct_tool] DENIED user=%s tool=%s: %s", state.get("user_sub"), res.tool, e)
         resp = render_unauthorized(res.tool, state.get("tier", "free"), lang)
-        return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+        return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
     except Exception as e:
         log.error("[supervisor.direct_tool] ERROR user=%s tool=%s: %s", state.get("user_sub"), res.tool, e)
         resp = render_tool_error(lang)
-        return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req)}
+        return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 
 
 def classify_intent(state: SupervisorState) -> str:

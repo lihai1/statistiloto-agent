@@ -29,6 +29,8 @@ os.environ.setdefault("OLLAMA_BASE_URL", "http://localhost:11434")
 os.environ.setdefault("DB_URI", "postgresql://statistiloto:change-me-in-prod@db:5432/statistiloto")
 os.environ.setdefault("LOTTERY_GRPC_HOST", "")  # no Go service in tests
 os.environ.setdefault("BFF_BASE_URL", "")       # no Java BFF in tests
+# Test-only key for API key encryption at rest (base64 of 32 zero bytes).
+os.environ.setdefault("LLM_KEY_ENCRYPTION_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 
 # Ensure app is importable.
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))

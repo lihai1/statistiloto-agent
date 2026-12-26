@@ -62,7 +62,7 @@ The **supervisor graph** is the single choke point for tier gating. It routes by
 |---|---|---|---|
 | `POST` | `/chat` | any authenticated user | Process a chat message. Returns `{response, thread_id}` or `{paused: true, thread_id}` for HITL. |
 | `POST` | `/chat/stream` | any authenticated user | Stream chat events. `Accept: application/json` → `{thread_id, channel}` for Redis Streams replay; `Accept: text/event-stream` → inline SSE. Emits `progress`, `token`, `heartbeat`, `paused`, `done`, `error` events; exactly one terminal event per run. |
-| `POST` | `/approve` | any authenticated user | Resume a paused HITL thread with a human decision (`approved: bool`, optional `edited` value). |
+| `POST` | `/approve` | any authenticated user | Resume a paused HITL thread with a human decision (`approved: bool`; optional `edited` arguments, admin only, 403 for others). |
 | `POST` | `/approve/stream` | any authenticated user | Same as `/approve` but streams the resumed run over the same event contract as `/chat/stream`. |
 | `GET` | `/healthz` | none | Health check — returns `{"status": "ok"}`. |
 | `GET` | `/sessions` | any authenticated user | List the caller's chat sessions (newest first) with the tier's session limit. |
@@ -78,8 +78,8 @@ The **supervisor graph** is the single choke point for tier gating. It routes by
 | `PUT` | `/llm-configs/{config_id}/activate` | admin only | Activate a stored LLM configuration by id. |
 | `POST` | `/llm-configs/{config_id}/test` | admin only | Smoke-test a stored LLM configuration. |
 | `DELETE` | `/llm-configs/{config_id}` | admin only | Delete a stored LLM configuration. |
-| `GET` | `/llm-models?provider=...` | admin only | List models available from a given provider (Ollama queried live via `/api/tags`; Gemini/OpenAI/Anthropic return static lists). |
-| `GET` | `/token-usage` | admin only | Read aggregated token usage stats from `agent.token_usage`. |
+| `GET` | `/llm-models?provider=...` | admin only | List models available from a given provider (Ollama queried live via `/api/tags`; Anthropic queried live with a stored Anthropic key, static list as fallback; Gemini/OpenAI return static lists). |
+| `GET` | `/token-usage` | admin only | Read aggregated token usage stats from `agent.token_usage`. `cost_usd` is `null` for a model with no known price. |
 | `GET` | `/audit-log?limit=50` | admin only | Read recent audit log entries from the DB (optional `limit`, default 50). |
 | `POST` | `/reindex` | admin only | Rebuild the `docs` RAG corpus: ingest markdown from `app/rag/docs_source/` into `agent.embeddings` (content-hash dedup). |
 
@@ -226,6 +226,7 @@ Settings are loaded from `app/config/agent.yaml` with environment variable overr
 | `REDIS_URL` | _(empty)_ | Optional Redis URL (e.g. `redis://localhost:6379`). Enables Redis Streams relay for `/chat/stream`; if unset, falls back to inline SSE. |
 | `ALLOWED_ISSUERS` | _(empty)_ | Comma-separated list of trusted JWT `iss` values. When set, tokens from other issuers are rejected (signature + audience are always verified). |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | `300` | LLM request timeout in seconds |
+| `LLM_KEY_ENCRYPTION_KEY` | _(unset)_ | Base64 of 32 random bytes (`openssl rand -base64 32`). Encrypts API keys saved from the admin UI before they are written to `agent.llm_config` (AES-256-GCM, stored as `enc:v1:...`). When unset, saving a plaintext key is refused with HTTP 400; `env:VAR_NAME` references keep working. Keys already stored in plain text are encrypted at startup once it is set. If the key is lost, re-enter the API keys. |
 | `AGENT_LOG_LEVEL` | `INFO` | Logging level |
 
 ## Testing

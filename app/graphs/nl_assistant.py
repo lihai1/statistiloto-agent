@@ -16,7 +16,7 @@ from app.llm.router import get_llm
 from app.llm.limiter import llm_stream_invoke
 from app.metering import meter_llm
 from app.prompt_builder import build_prompt
-from app.graphs.common import format_history, append_history, make_retrieve_node, emit_step
+from app.graphs.common import format_history, append_history, make_retrieve_node, emit_step, message_text
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def generate_response(state: NLAssistantState) -> dict:
         )
         # .stream() so /chat/stream emits token events for this node.
         resp = llm_stream_invoke(llm, prompt)
-        content = resp.content if hasattr(resp, "content") else str(resp)
+        content = message_text(resp)
         updated_history = append_history(state, content)
         log.info("[nl_assistant.generate] SUCCESS user=%s session=%s response_len=%d", user_sub, session_id, len(content))
         return {
