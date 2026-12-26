@@ -172,7 +172,8 @@ def _approval_prompt(tool: str, args: dict, lang: Optional[str]) -> str:
     he = lang == "he"
     if tool == "save_numbers":
         nums = ", ".join(str(n) for n in args.get("numbers") or [])
-        strong = (args.get("will_be") or [None])[0]
+        will_be = args.get("will_be")
+        strong = will_be[0] if isinstance(will_be, list) and will_be else None
         if he:
             return f"לשמור בארנק את המספרים {nums}" + (f" עם המספר החזק {strong}?" if strong else "?")
         return f"Save the numbers {nums}" + (f" with strong number {strong}" if strong else "") + " to your wallet?"
@@ -204,7 +205,7 @@ def _checked_args(tool: str, new: dict, old: dict, state: dict) -> tuple[Optiona
     """Check edited arguments. Returns (args, None) or (None, reason code)."""
     if tool != "save_numbers":
         return new, None
-    from app.save_origin import CATEGORY_KEYS, LUCKY, MAX_NUMBER, origin_of
+    from app.save_origin import CATEGORY_KEYS, LUCKY, MAX_NUMBER, MAX_STRONG, origin_of
 
     if "numbers" not in new:
         return None, "cannot"
@@ -214,12 +215,21 @@ def _checked_args(tool: str, new: dict, old: dict, state: dict) -> tuple[Optiona
         return None, "range"
     if new.get("category") and new["category"] not in CATEGORY_KEYS:
         return None, "category"
+    strong = new.get("will_be")
+    if isinstance(strong, int) and not isinstance(strong, bool):
+        strong = [strong]
+    if strong and (not isinstance(strong, list) or len(strong) != 1 or not isinstance(strong[0], int)
+                   or isinstance(strong[0], bool) or not 1 <= strong[0] <= MAX_STRONG):
+        return None, "strong"
     if sorted(numbers) != sorted(old.get("numbers") or []):
         # Other numbers: the category follows from where these came from.
         recent = (state.get("conversation_state") or {}).get("recent_results")
         category, will_be = origin_of(numbers, recent)
+        # A strong number the edit asks for is kept, unless it is just the old one.
+        if strong and strong != old.get("will_be"):
+            will_be = strong
     else:
-        category, will_be = new.get("category") or old.get("category") or LUCKY, new.get("will_be")
+        category, will_be = new.get("category") or old.get("category") or LUCKY, strong
     if category not in CATEGORY_KEYS:
         return None, "category"
     args = {"numbers": numbers, "category": category}
@@ -231,6 +241,8 @@ def _checked_args(tool: str, new: dict, old: dict, state: dict) -> tuple[Optiona
 _EDIT_NOTES = {
     "range": ("The edit was not applied: lotto numbers are between 1 and 37. The action is unchanged.",
               "העריכה לא הוחלה: מספרי הלוטו הם בין 1 ל-37. הפעולה נשארה כמו שהייתה."),
+    "strong": ("The edit was not applied: the strong number is one number between 1 and 7. The action is unchanged.",
+               "העריכה לא הוחלה: המספר החזק הוא מספר אחד בין 1 ל-7. הפעולה נשארה כמו שהייתה."),
     "category": ("The edit was not applied: unknown wallet category. The action is unchanged.",
                  "העריכה לא הוחלה: קטגוריה לא מוכרת בארנק. הפעולה נשארה כמו שהייתה."),
     "cannot": ("The edit could not be applied to this action. The action is unchanged.",

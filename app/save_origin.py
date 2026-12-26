@@ -23,6 +23,8 @@ CATEGORY_KEYS = (USER_GENERATED, GROUP_CALCULATED, LUCKY)
 
 # Lotto numbers run from 1 to this; the server refuses a save outside it.
 MAX_NUMBER = 37
+# The strong number runs from 1 to this.
+MAX_STRONG = 7
 
 # How many shown number results a conversation remembers, and how many
 # number groups of each.

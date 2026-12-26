@@ -150,3 +150,30 @@ class TestAdminInstructionInWords:
         assert "event: paused" in resp.text and "[7, 8, 9, 10, 11, 12]" in resp.text
         assert "event: done" not in resp.text
         assert sent == []
+
+
+class TestStrongNumberInAnEdit:
+    def _edit(self, client, admin_headers, session, edited):
+        _pause(client, admin_headers, session)
+        return client.post("/approve", json={"session_id": session, "approved": True, "edited": json.dumps(edited)},
+                           headers=admin_headers).json()
+
+    def test_a_single_strong_number_is_accepted_and_saved(self, client, admin_headers, sent):
+        again = self._edit(client, admin_headers, "strong-int",
+                           {"numbers": [1, 2, 3, 4, 5, 6], "category": "lucky", "will_be": 5})
+        assert again["action"]["args"] == {"numbers": [1, 2, 3, 4, 5, 6], "category": "lucky", "will_be": [5]}
+        assert "5" in again["action"]["prompt"] and not again["action"]["note"]
+        done = client.post("/approve", json={"session_id": "strong-int", "approved": True}, headers=admin_headers)
+        assert done.status_code == 200 and sent[0]["will_be"] == [5]
+
+    @pytest.mark.parametrize("will_be", [[99], 0, [1, 2], "5", [True]])
+    def test_a_bad_strong_number_keeps_the_action_with_a_note(self, client, admin_headers, sent, will_be):
+        again = self._edit(client, admin_headers, f"strong-bad-{abs(hash(str(will_be))) % 10000}",
+                           {"numbers": [1, 2, 3, 4, 5, 6], "category": "lucky", "will_be": will_be})
+        assert again["action"]["args"] == {"numbers": [1, 2, 3, 4, 5, 6], "category": "lucky"}
+        assert "7" in again["action"]["note"] and sent == []
+
+    def test_new_numbers_with_a_new_strong_number_keep_it(self, client, admin_headers, sent):
+        again = self._edit(client, admin_headers, "strong-both",
+                           {"numbers": [7, 8, 9, 10, 11, 12], "will_be": [3]})
+        assert again["action"]["args"] == {"numbers": [7, 8, 9, 10, 11, 12], "category": "lucky", "will_be": [3]}
