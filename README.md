@@ -62,7 +62,7 @@ The **supervisor graph** is the single choke point for tier gating. It routes by
 |---|---|---|---|
 | `POST` | `/chat` | any authenticated user | Process a chat message. Returns `{response, thread_id}` or `{paused: true, thread_id}` for HITL. |
 | `POST` | `/chat/stream` | any authenticated user | Stream chat events. `Accept: application/json` → `{thread_id, channel}` for Redis Streams replay; `Accept: text/event-stream` → inline SSE. Emits `progress`, `token`, `heartbeat`, `paused`, `done`, `error` events; exactly one terminal event per run. |
-| `POST` | `/approve` | any authenticated user | Resume a paused HITL thread with a human decision (`approved: bool`, optional `edited` value). |
+| `POST` | `/approve` | any authenticated user | Resume a paused HITL thread with a human decision (`approved: bool`; optional `edited` arguments, admin only, 403 for others). |
 | `POST` | `/approve/stream` | any authenticated user | Same as `/approve` but streams the resumed run over the same event contract as `/chat/stream`. |
 | `GET` | `/healthz` | none | Health check — returns `{"status": "ok"}`. |
 | `GET` | `/sessions` | any authenticated user | List the caller's chat sessions (newest first) with the tier's session limit. |

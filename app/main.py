@@ -765,6 +765,7 @@ async def _static_sse(message: str, thread_id: str):
 async def approve(req: ApproveRequest, claims: TokenClaims = Depends(get_current_user)):
     """Resume a paused HITL thread with a human decision."""
     log.info("[approve] START user=%s session=%s approved=%s", claims.sub, req.session_id, req.approved)
+    _refuse_edit_from_non_admin(req, claims, "approve")
 
     budget_msg = _enforce_budget(claims)
     if budget_msg is not None:
@@ -798,6 +799,20 @@ async def approve(req: ApproveRequest, claims: TokenClaims = Depends(get_current
     return {"response": response}
 
 
+def _refuse_edit_from_non_admin(req: "ApproveRequest", claims: TokenClaims, endpoint: str) -> None:
+    """Only an admin may replace the arguments of a paused write tool.
+
+    `edited` replaces the tool arguments the user was shown, so it is allowed
+    only for a caller whose verified token is admin. The refusal happens
+    before the graph resumes, so the action stays paused and can still be
+    approved or rejected as it is.
+    """
+    if (req.edited or "").strip() and claims.tier != "admin":
+        log.warning("[%s] DENY edit of paused action user=%s tier=%s session=%s",
+                    endpoint, claims.sub, claims.tier, req.session_id)
+        raise HTTPException(status_code=403, detail="Only an admin can edit a paused action. Approve or reject it as it is.")
+
+
 @app.post("/approve/stream")
 async def approve_stream(req: ApproveRequest, request: Request, claims: TokenClaims = Depends(get_current_user)):
     """Resume a paused HITL thread, streaming progress like /chat/stream.
@@ -805,6 +820,7 @@ async def approve_stream(req: ApproveRequest, request: Request, claims: TokenCla
     Same Accept-header transport contract and event schema as /chat/stream.
     """
     log.info("[approve.stream] START user=%s session=%s approved=%s", claims.sub, req.session_id, req.approved)
+    _refuse_edit_from_non_admin(req, claims, "approve.stream")
 
     budget_msg = _enforce_budget(claims)
     if budget_msg is not None:

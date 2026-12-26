@@ -895,6 +895,9 @@ def _resolve_save(request: NormalizedRequest, conversation: Optional[Conversatio
         return
 
     numbers = request.numbers or []
+    if len(numbers) == 1 and _COUNT_OF_NUMBERS_RE.search(msg):
+        # "save me 5 numbers": a count, not a lottery number.
+        numbers, request.numbers = [], None
     ref = save_origin.parse_reference(msg, pending)
     # A number next to "forms" or "pairs" counts or picks results; it is not a lottery number.
     points_at_result = ref is not None and (
@@ -932,6 +935,7 @@ def _resolve_save(request: NormalizedRequest, conversation: Optional[Conversatio
         request.param_provenance["category"] = "origin"
 
 
+_COUNT_OF_NUMBERS_RE = re.compile(r"(?<!\d)\d{1,2}\s+(?:מספרים|numbers)(?![א-תa-z])", re.IGNORECASE)
 _SAVE_OUT_OF_RANGE = (
     "Lotto numbers are between 1 and 37, so I can't save these. Which numbers would you like to save?",
     "מספרי הלוטו הם בין 1 ל-37, ולכן אי אפשר לשמור את המספרים האלה. אילו מספרים תרצה לשמור?",

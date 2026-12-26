@@ -252,3 +252,13 @@ class TestACountIsNotALotteryNumber:
 
     def test_a_question_about_saving_money_is_not_a_save(self):
         assert normalize("how much would I save if I buy 3 tickets?").operation != "save_numbers"
+
+    @pytest.mark.parametrize("message", ["תשמור לי 5 מספרים", "save 5 numbers"])
+    def test_a_count_of_numbers_asks_for_the_numbers(self, message):
+        req, res = _save(message)
+        assert req.operation == "save_numbers" and req.numbers is None
+        assert not res.execution_ready and res.missing_hint
+
+    def test_numbers_after_the_word_numbers_are_still_saved(self):
+        _, res = _save("save numbers 1,2,3,4,5,6")
+        assert res.args == {"numbers": [1, 2, 3, 4, 5, 6], "category": LUCKY}

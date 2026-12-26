@@ -14,7 +14,7 @@
 
 - **FR-10**: The agent shall automatically interrupt (`interrupt()`) when ANY write tool is called, regardless of tier or confidence.
 - **FR-11**: On interrupt, the agent shall return `{paused: true, thread_id}` (HTTP 200) so the UI can present an approval dialog.
-- **FR-12**: The agent shall expose `POST /approve` accepting `{session_id, approved, edited}` to resume a paused thread via `Command(resume={approved, edited})`.
+- **FR-12**: The agent shall expose `POST /approve` accepting `{session_id, approved, edited}` to resume a paused thread via `Command(resume={approved, edited})`. `edited` replaces the arguments of the paused tool, so only an admin may send it: a non-empty `edited` from any other caller is refused with 403 on `/approve` and `/approve/stream`, by the tier in the verified token, before the graph resumes, and the action stays paused. An edited `save_numbers` still passes the category and 1-37 checks.
 - **FR-13**: HITL is NOT configurable per tier — it always triggers on write tools. Free tier never sees HITL because free tier has no write tools.
 
 ### Multi-request detection
