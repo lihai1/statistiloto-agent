@@ -114,10 +114,15 @@ def _dispatch(tool_name: str, args: dict, claims: TokenClaims) -> Any:
     if tool_name == "list_saved_numbers":
         return saved_numbers.list_saved_numbers(user_sub=claims.sub, jwt_token=claims.raw_token)
     if tool_name == "save_numbers":
+        from app.save_origin import CATEGORY_KEYS, LUCKY
+        category = args.get("category") or LUCKY
+        if category not in CATEGORY_KEYS:
+            # Only the wallet's own categories ever reach the server.
+            return {"error": f"unknown category {category!r}", "tool": tool_name}
         return saved_numbers.save_numbers(
             user_sub=claims.sub,
             jwt_token=claims.raw_token,
-            category=args.get("category", "default"),
+            category=category,
             numbers=args.get("numbers", []),
             will_be=args.get("will_be"),
         )

@@ -45,7 +45,7 @@ class TestAnalystUsesTemplates:
     def test_statistics_heading_says_what_the_numbers_are(self):
         result = {"groups": [{"numbers": [1, 2, 3], "count": 4}]}
         out = _finalize("get_statistics", result, {"group_size": 3, "strength": "cold"})
-        assert out["response"].split("\n")[0] == "ה-1 שלשות הקרים:"
+        assert out["response"].split("\n")[0] == "1 השלשות הקרות:"
         out = _finalize("get_statistics", result, {"group_size": 3, "strength": "cold"}, lang="en")
         assert "cold triples" in out["response"].split("\n")[0]
 
@@ -94,4 +94,4 @@ class TestHebrewStatisticsHeading:
     @pytest.mark.parametrize("strength,word", [("hot", "החמים"), ("cold", "הקרים"), (2, "החמים"), (1, "הקרים")])
     def test_hot_and_cold_are_written_in_hebrew(self, strength, word):
         text = render_statistics_result([{"numbers": [7, 12], "count": 18}], 10, 2, strength, "he")
-        assert text.split("\n")[0] == f"ה-1 זוגות {word}:"
+        assert text.split("\n")[0] == f"1 הזוגות {word}:"

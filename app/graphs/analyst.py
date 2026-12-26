@@ -32,6 +32,7 @@ from app.graphs.common import (
     message_text,
 )
 from app.graphs.tool_parser import parse_tool_call
+from app.save_origin import LUCKY, is_explicit_lucky, origin_of, remember
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,10 @@ class AnalystState(TypedDict):
     tool_args: Optional[dict]         # arguments for the planned tool
     tool_result: Optional[dict]
     response: Optional[str]
+    client_intent_hint: Optional[str]
+    # Shared with the supervisor: the last request and the number results shown.
+    prev_conversation_state: Optional[dict]
+    conversation_state: Optional[dict]
 
 
 retrieve_docs = make_retrieve_node("analyst")
@@ -69,6 +74,16 @@ def draft_analysis(state: AnalystState) -> dict:
     session_id = state["session_id"]
     hist_len = len(state.get("history", []))
     log.info("[analyst.draft] START user=%s session=%s history_len=%d", user_sub, session_id, hist_len)
+    from app.graphs.supervisor import _derive, _conv_state_update
+    from app.normalizer import FORM_GENERATION_RE, HEBREW_FORM_GENERATION_RE
+    req, res = _derive(state)
+    conv = _conv_state_update(req, state)
+    generates = bool(FORM_GENERATION_RE.search(state["message"]) or HEBREW_FORM_GENERATION_RE.search(state["message"]))
+    if res.tool == "save_numbers" and res.execution_ready and not generates:
+        # The numbers and their wallet category are already known from the
+        # message and the results shown earlier: plan the save without the LLM.
+        log.info("[analyst.draft] SAVE planned by code user=%s session=%s args=%s", user_sub, session_id, res.args)
+        return {"draft": "", "planned_tool": "save_numbers", "tool_args": _save_args(res.args), **conv}
     try:
         from app.llm.config_store import get_llm_with_tools
         from app.tools.registry import get_tool_definitions
@@ -105,8 +120,18 @@ def draft_analysis(state: AnalystState) -> dict:
         if planned_tool and planned_tool.lower() == "none":
             planned_tool = "none"
 
+        if planned_tool == "save_numbers":
+            # The LLM chose to save: the category still comes from the code.
+            recent = conv["conversation_state"]["recent_results"]
+            numbers = [n for n in (tool_args or {}).get("numbers") or [] if isinstance(n, int)]
+            category, will_be = origin_of(numbers, recent)
+            if is_explicit_lucky(state["message"]):
+                category, will_be = LUCKY, None
+            tool_args = _save_args({"numbers": numbers, "category": category, "will_be": will_be})
+
         log.info("[analyst.draft] SUCCESS user=%s session=%s planned_tool=%s", user_sub, session_id, planned_tool)
         return {
+            **conv,
             "draft": content,
             "planned_tool": planned_tool,
             "tool_args": tool_args,
@@ -116,6 +141,14 @@ def draft_analysis(state: AnalystState) -> dict:
     except Exception as e:
         log.error("[analyst.draft] ERROR user=%s session=%s msg=%s", user_sub, session_id, e, exc_info=True)
         raise
+
+
+def _save_args(args: dict) -> dict:
+    """The arguments of a save: numbers, category and, for a form, its strong number."""
+    out = {"numbers": args.get("numbers") or [], "category": args.get("category") or LUCKY}
+    if args.get("will_be"):
+        out["will_be"] = args["will_be"]
+    return out
 
 
 def _analyst_interrupt_fields(state: AnalystState) -> dict:
@@ -220,8 +253,14 @@ def finalize(state: AnalystState) -> dict:
         response = draft
 
     updated_history = append_history(state, response)
+    conv = state.get("conversation_state")
+    shown = {}
+    if conv and isinstance(tool_result, dict):
+        # Remember the numbers this answer showed, for a later "save the second form".
+        shown = {"conversation_state": {**conv, "recent_results": remember(conv.get("recent_results"), planned_tool or "", tool_result)}}
     log.info("[analyst.finalize] SUCCESS user=%s session=%s response_len=%d", user_sub, session_id, len(response))
     return {
+        **shown,
         "response": response,
         "history": updated_history,
         "_usage": getattr(resp, "usage_metadata", None) if tool_result else None,

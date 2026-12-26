@@ -122,7 +122,7 @@
     - 24
     - 31
     - 36
-  assistant: 'TOOL: save_numbers ARGS: {"category": "favorites", "numbers": [7, 11, 17, 24, 31, 36]}'
+  assistant: 'TOOL: save_numbers ARGS: {"category": "lucky", "numbers": [7, 11, 17, 24, 31, 36]}'
   audience: public
   required_capability: save_numbers
 - lang: he
@@ -136,7 +136,7 @@
     - 34
     - 38
     - 42
-  assistant: 'TOOL: save_numbers ARGS: {"category": "default", "numbers": [5, 12, 23, 34, 38, 42]}'
+  assistant: 'TOOL: save_numbers ARGS: {"category": "lucky", "numbers": [5, 12, 23, 34, 38, 42]}'
   audience: public
   required_capability: save_numbers
 - lang: he

@@ -202,8 +202,8 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         name="save_numbers",
         tool="save_numbers",
         required=["numbers"],
-        optional=["category"],
-        defaults={"category": "default"},
+        optional=["category", "will_be"],
+        defaults={},
         validators={
             "numbers": _validate_numbers,
         },
@@ -419,6 +419,7 @@ def resolve(request: "app.normalizer.NormalizedRequest") -> ToolResolution:
         "old_string": "old_string",
         "new_string": "new_string",
         "category": "category",
+        "will_be": "will_be",
     }
     if operation == "list_files":
         field_to_arg["file_path"] = "path"
@@ -469,7 +470,10 @@ def resolve(request: "app.normalizer.NormalizedRequest") -> ToolResolution:
     if missing:
         first_missing = missing[0]
         hint_map = spec.missing_hint.get(first_missing)
-        if isinstance(hint_map, dict):
+        if operation == "save_numbers" and request.missing_hint:
+            # The normalizer may ask which of several shown results to save.
+            missing_hint = request.missing_hint
+        elif isinstance(hint_map, dict):
             missing_hint = hint_map.get(request.language, hint_map.get("en"))
         elif isinstance(hint_map, str):
             missing_hint = hint_map

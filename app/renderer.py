@@ -129,8 +129,13 @@ def render_statistics_result(groups: list, how_many: int, group_size: int, stren
     strength_word = "hot" if strength in ("hot", 2) else "cold" if strength in ("cold", 1) else str(strength)
 
     if language == "he":
-        strength_he = {"hot": "החמים", "cold": "הקרים"}.get(strength_word, strength_word)
-        lines = [f"ה-{len(groups)} {size_word} {strength_he}:"]
+        # "זוגות" and "מספרים" are masculine; the other group words are feminine.
+        masculine = group_size in (1, 2)
+        strength_he = {"hot": "החמים" if masculine else "החמות",
+                       "cold": "הקרים" if masculine else "הקרות"}.get(strength_word, strength_word)
+        size_he = {1: "המספרים הבודדים", 2: "הזוגות", 3: "השלשות", 4: "הרביעיות",
+                   5: "החמישיות", 6: "השישיות"}.get(group_size, "הקבוצות")
+        lines = [f"{len(groups)} {size_he} {strength_he}:"]
         for i, g in enumerate(groups, 1):
             nums = g.get("numbers", [])
             count = g.get("count", 0)

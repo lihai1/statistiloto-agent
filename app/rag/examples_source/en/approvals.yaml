@@ -20,14 +20,14 @@
   required_capability: save_numbers
 - lang: en
   user: Save 7, 11, 17, 24, 31, 36 as favorites
-  assistant: 'TOOL: save_numbers ARGS: {"category": "favorites", "numbers": [7, 11, 17, 24, 31, 36]}'
+  assistant: 'TOOL: save_numbers ARGS: {"category": "lucky", "numbers": [7, 11, 17, 24, 31, 36]}'
   approval: approved
   final: 'Saved your favorites: 7, 11, 17, 24, 31, 36.'
   audience: public
   required_capability: save_numbers
 - lang: en
   user: Keep these numbers 5, 12, 23, 34, 38, 42
-  assistant: 'TOOL: save_numbers ARGS: {"category": "default", "numbers": [5, 12, 23, 34, 38, 42]}'
+  assistant: 'TOOL: save_numbers ARGS: {"category": "lucky", "numbers": [5, 12, 23, 34, 38, 42]}'
   approval: approved
   final: 'Saved your numbers: 5, 12, 23, 34, 38, 42.'
   audience: public
@@ -43,7 +43,7 @@
     - 24
     - 31
     - 36
-  assistant: 'TOOL: save_numbers ARGS: {"category": "favorites", "numbers": [7, 11, 17, 24, 31, 36]}'
+  assistant: 'TOOL: save_numbers ARGS: {"category": "lucky", "numbers": [7, 11, 17, 24, 31, 36]}'
   approval: approved
   final: 'Saved your favorites: 7, 11, 17, 24, 31, 36.'
   audience: public
@@ -57,7 +57,7 @@
   required_capability: save_numbers
 - lang: en
   user: Save 9, 14, 21, 28, 35, 42
-  assistant: 'TOOL: save_numbers ARGS: {"category": "default", "numbers": [9, 14, 21, 28, 35, 42]}'
+  assistant: 'TOOL: save_numbers ARGS: {"category": "lucky", "numbers": [9, 14, 21, 28, 35, 42]}'
   approval: rejected
   final: Save cancelled. The numbers 9, 14, 21, 28, 35, 42 were not stored.
   audience: public
@@ -114,7 +114,7 @@
   required_capability: save_numbers
 - lang: en
   user: Now save 1, 2, 3, 4, 5, 6 as well
-  assistant: 'TOOL: save_numbers ARGS: {"category": "default", "numbers": [1, 2, 3, 4, 5, 6]}'
+  assistant: 'TOOL: save_numbers ARGS: {"category": "lucky", "numbers": [1, 2, 3, 4, 5, 6]}'
   approval: rejected
   final: Save cancelled for 1, 2, 3, 4, 5, 6. Your previous lucky numbers are still saved.
   audience: public
