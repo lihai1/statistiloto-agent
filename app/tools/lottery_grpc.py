@@ -484,6 +484,42 @@ def simulate(form: list[int], strong: int = 0,
     return _cached("simulate", cache_kwargs, _fetch)
 
 
+def get_latest_draw(jwt_token: str | None = None) -> dict:
+    """Tool: the newest draw in the archive.
+
+    Not cached: the question is about what is newest right now, and the Go
+    service adds draws on its own schedule.
+
+    Returns:
+        {"draw": {"draw_number", "draw_date" (ISO date), "numbers", "strong"}},
+        with None instead of the draw when the archive is empty.
+    """
+    if _mock_client is not None:
+        fn = _mock_client.get("get_latest_draw")
+        if fn:
+            return fn()
+        raise ToolError("Mock get_latest_draw not configured")
+
+    stub = _get_stub()
+    if stub is None:
+        raise ToolError("Lottery service unavailable")
+
+    import grpc
+    from app.gen import lottery_pb2
+    try:
+        resp = stub.GetLatestDraw(lottery_pb2.GetLatestDrawRequest(), metadata=_auth_metadata(jwt_token))
+    except grpc.RpcError as e:
+        if e.code() == grpc.StatusCode.NOT_FOUND:
+            return {"draw": None}
+        raise
+    return {"draw": {
+        "draw_number": resp.draw_number,
+        "draw_date": resp.draw_date.ToDatetime().date().isoformat(),
+        "numbers": list(resp.numbers),
+        "strong": resp.strong,
+    }}
+
+
 # ── Mock support for testing ─────────────────────────────────
 
 _mock_client: Optional[dict] = None

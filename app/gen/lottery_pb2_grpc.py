@@ -58,10 +58,20 @@ class LotteryServiceStub:
                 request_serializer=app_dot_gen_dot_lottery__pb2.AnalyzeRequest.SerializeToString,
                 response_deserializer=app_dot_gen_dot_lottery__pb2.AnalyzeResponse.FromString,
                 _registered_method=True)
+        self.ScoreForm = channel.unary_unary(
+                '/lottery.v1.LotteryService/ScoreForm',
+                request_serializer=app_dot_gen_dot_lottery__pb2.ScoreFormRequest.SerializeToString,
+                response_deserializer=app_dot_gen_dot_lottery__pb2.ScoreFormResponse.FromString,
+                _registered_method=True)
         self.Simulate = channel.unary_unary(
                 '/lottery.v1.LotteryService/Simulate',
                 request_serializer=app_dot_gen_dot_lottery__pb2.SimulateRequest.SerializeToString,
                 response_deserializer=app_dot_gen_dot_lottery__pb2.SimulateResponse.FromString,
+                _registered_method=True)
+        self.GetLatestDraw = channel.unary_unary(
+                '/lottery.v1.LotteryService/GetLatestDraw',
+                request_serializer=app_dot_gen_dot_lottery__pb2.GetLatestDrawRequest.SerializeToString,
+                response_deserializer=app_dot_gen_dot_lottery__pb2.GetLatestDrawResponse.FromString,
                 _registered_method=True)
 
 
@@ -101,11 +111,27 @@ class LotteryServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ScoreForm(self, request, context):
+        """ScoreForm computes an absolute "heat index" for a set: observed pair
+        co-occurrences vs. the random expectation over the window (×100).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def Simulate(self, request, context):
         """Simulate backtests a user's numbers against historical draws over a date
         window, computing ticket cost spent and prizes won per draw and in total.
         Supports systematic forms (6, 8, 10, 12 numbers) where all C(N,6)
         combinations are played per draw.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetLatestDraw(self, request, context):
+        """GetLatestDraw returns the newest draw in the archive (by draw date).
+        NOT_FOUND when the archive holds no draws.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -134,10 +160,20 @@ def add_LotteryServiceServicer_to_server(servicer, server):
                     request_deserializer=app_dot_gen_dot_lottery__pb2.AnalyzeRequest.FromString,
                     response_serializer=app_dot_gen_dot_lottery__pb2.AnalyzeResponse.SerializeToString,
             ),
+            'ScoreForm': grpc.unary_unary_rpc_method_handler(
+                    servicer.ScoreForm,
+                    request_deserializer=app_dot_gen_dot_lottery__pb2.ScoreFormRequest.FromString,
+                    response_serializer=app_dot_gen_dot_lottery__pb2.ScoreFormResponse.SerializeToString,
+            ),
             'Simulate': grpc.unary_unary_rpc_method_handler(
                     servicer.Simulate,
                     request_deserializer=app_dot_gen_dot_lottery__pb2.SimulateRequest.FromString,
                     response_serializer=app_dot_gen_dot_lottery__pb2.SimulateResponse.SerializeToString,
+            ),
+            'GetLatestDraw': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetLatestDraw,
+                    request_deserializer=app_dot_gen_dot_lottery__pb2.GetLatestDrawRequest.FromString,
+                    response_serializer=app_dot_gen_dot_lottery__pb2.GetLatestDrawResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -263,6 +299,33 @@ class LotteryService:
             _registered_method=True)
 
     @staticmethod
+    def ScoreForm(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/lottery.v1.LotteryService/ScoreForm',
+            app_dot_gen_dot_lottery__pb2.ScoreFormRequest.SerializeToString,
+            app_dot_gen_dot_lottery__pb2.ScoreFormResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def Simulate(request,
             target,
             options=(),
@@ -279,6 +342,33 @@ class LotteryService:
             '/lottery.v1.LotteryService/Simulate',
             app_dot_gen_dot_lottery__pb2.SimulateRequest.SerializeToString,
             app_dot_gen_dot_lottery__pb2.SimulateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetLatestDraw(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/lottery.v1.LotteryService/GetLatestDraw',
+            app_dot_gen_dot_lottery__pb2.GetLatestDrawRequest.SerializeToString,
+            app_dot_gen_dot_lottery__pb2.GetLatestDrawResponse.FromString,
             options,
             channel_credentials,
             insecure,

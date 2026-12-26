@@ -48,7 +48,7 @@ The **supervisor graph** is the single choke point for tier gating. It routes by
 | Workers | `nl_assistant` only | `nl_assistant`, `analyst` | all three |
 | RAG corpora | `docs` | `docs`, `lottery_history` | `docs`, `lottery_history`, `user_data` (all users), `ops_logs` |
 | Write tools | none | `save_numbers` | `save_numbers`, `trigger_scraper`, `edit_file` |
-| Read tools | `generate_form`, `get_statistics`, `analyze` | + `list_saved_numbers` | + `query_audit_log`, `read_token_usage`, `search_web`, `read_code`, `list_files` |
+| Read tools | `generate_form`, `get_statistics`, `analyze`, `get_latest_draw` | + `list_saved_numbers` | + `query_audit_log`, `read_token_usage`, `search_web`, `read_code`, `list_files` |
 | HITL | never (no write tools) | on `save_numbers` | on `save_numbers`, `trigger_scraper`, `edit_file` |
 | Daily budget | $0 (no limit) | $5.00 | $0 (no limit — owner) |
 | Recursion limit | 6 | 25 | 50 |
@@ -102,6 +102,7 @@ Tools are classified in `app/tools/registry.py` as `WRITE_TOOLS` and `READ_TOOLS
 | `generate_form` | Go gRPC | Computes lottery forms |
 | `get_statistics` | Go gRPC | Reads statistics |
 | `analyze` | Go gRPC | Reads historical matches |
+| `get_latest_draw` | Go gRPC | Reads the newest draw |
 | `list_saved_numbers` | Java BFF (GET) | Reads saved numbers |
 | `query_audit_log` | DB SELECT | Reads audit log |
 | `read_token_usage` | DB SELECT | Reads token stats |

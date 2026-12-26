@@ -97,6 +97,34 @@ HEBREW_SIMULATE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The newest draw itself ("what was the last draw?"). Plurals ("the last 10
+# draws") are an archive range, not one draw.
+LATEST_DRAW_RE = re.compile(
+    r"\b(?:last|latest|most recent|newest)\s+(?:(?:lotto|lottery)\s+)?draw(?:ing)?\b|"
+    r"\b(?:last|latest|most recent|newest)\s+(?:(?:lotto|lottery|draw|winning)\s+)+(?:results?|numbers)\b",
+    re.IGNORECASE,
+)
+HEBREW_LATEST_DRAW_RE = re.compile(
+    r"הגרלה\s+(?:של\s+)?(?:ה?לוטו\s+)?(?:ה?כי\s+)?ה?אחרונה|הגרלת\s+ה?לוטו\s+ה?אחרונה|"
+    r"תוצאות\s+(?:של\s+)?(?:ה?לוטו|ה?הגרלה|ה?הגרלות)\s+ה?אחרונות"
+)
+# A statistics question may mention the last draw only as a point in time
+# ("hot numbers since the last draw").
+_STATISTICS_WORDS_RE = re.compile(
+    r"\b(?:hot|cold|warm|statistics|stats|frequent|frequency|pairs|triples|quads|quints)\b|"
+    r"חמים|חמות|קרים|קרות|סטטיסטי|שכיח|זוגות|שלשות|רביעיות|חמישיות|שישיות",
+    re.IGNORECASE,
+)
+
+
+def _asks_latest_draw(message: str) -> bool:
+    """True when the message asks what the newest draw was."""
+    return bool(
+        (LATEST_DRAW_RE.search(message) or HEBREW_LATEST_DRAW_RE.search(message))
+        and not _STATISTICS_WORDS_RE.search(message)
+    )
+
+
 # ── Admin operation keyword regexes ──────────────────────────
 # A save request: a save verb with what to save. "save" alone also takes a
 # reference to a shown result ("the first pair", "these", "it") or bare numbers.
@@ -198,6 +226,9 @@ class ConversationState:
            — this is a clarification answer.
         """
         msg = message.strip()
+        if _asks_latest_draw(msg):
+            # Complete on its own, so never an answer to an earlier question.
+            return False
         followup_markers = [
             "and ", "also ", "what about ", "how about ", "and the ",
             "ו", "גם ", "מה לגבי ", "מה עם ", "ו",
@@ -307,6 +338,7 @@ REQUEST_KINDS = {
     "number_analysis",
     "form_generation",
     "simulation",
+    "latest_draw",
     "admin_operation",
     "out_of_scope",
     "ambiguous",
@@ -457,17 +489,21 @@ def _classify_request_kind(message: str, lang: str) -> tuple[str, Optional[str]]
     if ANALYZE_RE.search(message) or HEBREW_ANALYZE_RE.search(message):
         return "number_analysis", None
 
-    # 7. Statistics
+    # 7. The newest draw. Before statistics, which "numbers" would also match.
+    if _asks_latest_draw(message):
+        return "latest_draw", None
+
+    # 8. Statistics
     if STATISTICS_KEYWORDS.search(message) or HEBREW_STATISTICS_KEYWORDS.search(message):
         return "statistics", None
 
-    # 8. Domain explanation (what is X)
+    # 9. Domain explanation (what is X)
     # Note: מהם removed — it ambiguously matches "איזה מהם" (which of them),
     # causing analyze-style prompts to be misclassified as domain_explanation.
     if re.search(r"\b(what is|what are|explain|how does|what does|מה זה|מה זאת|מהי)\b", message, re.IGNORECASE):
         return "domain_explanation", None
 
-    # 9. Ambiguous
+    # 10. Ambiguous
     if "?" in message or len(message.split()) < 4:
         return "ambiguous", None
 
@@ -484,6 +520,7 @@ def _resolve_operation(request_kind: str) -> Optional[str]:
         "number_analysis": "analyze_numbers",
         "form_generation": "generate_form",
         "simulation": "simulate_numbers",
+        "latest_draw": "latest_draw",
         "admin_operation": None,  # determined by further admin keyword matching
     }
     return mapping.get(request_kind)
@@ -545,7 +582,7 @@ def _compute_confidence(request_kind: str, message: str, has_required: bool) -> 
         return 1.0
     if request_kind == "out_of_scope" and len(message.strip()) > 0:
         return 1.0
-    if request_kind in ("statistics", "number_analysis", "form_generation", "simulation", "admin_operation"):
+    if request_kind in ("statistics", "number_analysis", "form_generation", "simulation", "latest_draw", "admin_operation"):
         # Confidence is high if we identified the operation intent clearly.
         # Missing required parameters does NOT lower confidence.
         return 0.9 if has_required else 0.85

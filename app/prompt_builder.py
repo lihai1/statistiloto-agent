@@ -115,6 +115,7 @@ FIELD_ALLOWLIST: dict[str, set[str]] = {
     "list_db_tables": {"entries", "count"},
     "query_db": {"entries", "count"},
     "search_web": {"results", "count"},
+    "get_latest_draw": {"draw"},
     "list_saved_numbers": {"numbers", "error"},
     "save_numbers": {"status", "error", "id", "category", "numbers", "willBe"},
     "trigger_scraper": {"status", "inserted", "prizes_written", "error"},
