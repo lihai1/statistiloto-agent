@@ -40,6 +40,8 @@ from app.normalizer import (
     HEBREW_SIMULATE_RE,
     STATISTICS_KEYWORDS,
     HEBREW_STATISTICS_KEYWORDS,
+    LATEST_DRAW_RE,
+    HEBREW_LATEST_DRAW_RE,
     ADMIN_SAVE_RE,
     HEBREW_ADMIN_SAVE_RE,
     HEBREW_RE,
@@ -196,6 +198,8 @@ def _detect_multiple_requests(message: str) -> list[str]:
         HEBREW_SIMULATE_RE,
         STATISTICS_KEYWORDS,
         HEBREW_STATISTICS_KEYWORDS,
+        LATEST_DRAW_RE,
+        HEBREW_LATEST_DRAW_RE,
         ADMIN_SAVE_RE,
         HEBREW_ADMIN_SAVE_RE,
     ]
@@ -410,7 +414,8 @@ def direct_tool(state: SupervisorState) -> dict:
     jwt_token = state.get("jwt_token", "")
     lang = req.language
 
-    if not res or not res.tool or not res.args:
+    # Empty arguments are fine: some tools take none.
+    if not res or not res.tool:
         resp = render_missing(None, lang)
         return {"response": resp, "history": append_history(state, resp), **_conv_state_update(req, state)}
 

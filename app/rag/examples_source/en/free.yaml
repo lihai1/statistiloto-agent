@@ -75,7 +75,7 @@
   user: "Tell me a joke"
   assistant: "I'm a lottery intelligence assistant, not a general chatbot. I can explain hot/cold numbers, pairs, triples, group sizes, analyze your numbers, or generate forms. What would you like to know?"
 
-# ── Free CAN use tools (generate_form, get_statistics, analyze) ──
+# ── Free CAN use tools (generate_form, get_statistics, analyze, get_latest_draw) ──
 
 - lang: en
   audience: public
@@ -94,6 +94,12 @@
   required_capability: analyze
   user: "Analyze my numbers 7, 11, 17, 24, 31, 36"
   assistant: "TOOL: analyze ARGS: {\"form\": [7, 11, 17, 24, 31, 36]}"
+
+- lang: en
+  audience: public
+  required_capability: get_latest_draw
+  user: "What was the latest draw?"
+  assistant: "TOOL: get_latest_draw ARGS: {}"
 
 - lang: en
   audience: public

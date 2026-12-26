@@ -117,6 +117,28 @@ class FrequencyGroup(_message.Message):
     entries: _containers.RepeatedCompositeFieldContainer[FrequencyEntry]
     def __init__(self, size: _Optional[int] = ..., combos: _Optional[int] = ..., entries: _Optional[_Iterable[_Union[FrequencyEntry, _Mapping]]] = ...) -> None: ...
 
+class ScoreFormRequest(_message.Message):
+    __slots__ = ("form", "window")
+    FORM_FIELD_NUMBER: _ClassVar[int]
+    WINDOW_FIELD_NUMBER: _ClassVar[int]
+    form: _containers.RepeatedScalarFieldContainer[int]
+    window: DateWindow
+    def __init__(self, form: _Optional[_Iterable[int]] = ..., window: _Optional[_Union[DateWindow, _Mapping]] = ...) -> None: ...
+
+class ScoreFormResponse(_message.Message):
+    __slots__ = ("heat", "observed_pair_hits", "expected_pair_hits", "draws", "pair_count")
+    HEAT_FIELD_NUMBER: _ClassVar[int]
+    OBSERVED_PAIR_HITS_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_PAIR_HITS_FIELD_NUMBER: _ClassVar[int]
+    DRAWS_FIELD_NUMBER: _ClassVar[int]
+    PAIR_COUNT_FIELD_NUMBER: _ClassVar[int]
+    heat: float
+    observed_pair_hits: int
+    expected_pair_hits: float
+    draws: int
+    pair_count: int
+    def __init__(self, heat: _Optional[float] = ..., observed_pair_hits: _Optional[int] = ..., expected_pair_hits: _Optional[float] = ..., draws: _Optional[int] = ..., pair_count: _Optional[int] = ...) -> None: ...
+
 class HealthCheckRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
@@ -130,6 +152,22 @@ class HealthCheckResponse(_message.Message):
     version: str
     draws_loaded: int
     def __init__(self, status: _Optional[str] = ..., version: _Optional[str] = ..., draws_loaded: _Optional[int] = ...) -> None: ...
+
+class GetLatestDrawRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class GetLatestDrawResponse(_message.Message):
+    __slots__ = ("draw_number", "draw_date", "numbers", "strong")
+    DRAW_NUMBER_FIELD_NUMBER: _ClassVar[int]
+    DRAW_DATE_FIELD_NUMBER: _ClassVar[int]
+    NUMBERS_FIELD_NUMBER: _ClassVar[int]
+    STRONG_FIELD_NUMBER: _ClassVar[int]
+    draw_number: int
+    draw_date: _timestamp_pb2.Timestamp
+    numbers: _containers.RepeatedScalarFieldContainer[int]
+    strong: int
+    def __init__(self, draw_number: _Optional[int] = ..., draw_date: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., numbers: _Optional[_Iterable[int]] = ..., strong: _Optional[int] = ...) -> None: ...
 
 class SimulateRequest(_message.Message):
     __slots__ = ("form", "strong", "archive_window", "ticket_cost", "prize_amounts", "simulate_window")

@@ -276,6 +276,8 @@ def render_structured_result(tool: str, result: dict, language: str = "en") -> s
             result.get("summary"),
             language,
         )
+    if tool == "get_latest_draw":
+        return render_latest_draw_result(result.get("draw"), language)
     if tool == "search_web":
         return render_search_results(result.get("results", []), language)
     if tool == "list_saved_numbers":
@@ -287,6 +289,20 @@ def render_structured_result(tool: str, result: dict, language: str = "en") -> s
     if language == "he":
         return "הפעולה הושלמה. התוצאה זמינה במערכת."
     return "The action completed successfully. The result is available in the system."
+
+
+def render_latest_draw_result(draw: dict | None, language: str = "en") -> str:
+    """Render the newest draw in the archive (zero LLM)."""
+    if not draw:
+        if language == "he":
+            return "עדיין אין הגרלות במערכת."
+        return "There are no draws in the system yet."
+    date = ".".join(reversed(draw["draw_date"].split("-")))
+    # The numbers go on a line of their own: the chat UI draws such a line as balls.
+    nums = " + ".join(str(n) for n in draw["numbers"])
+    if language == "he":
+        return f"ההגרלה האחרונה במערכת היא הגרלה {draw['draw_number']}, מתאריך {date}:\n{nums} | חזק: {draw['strong']}"
+    return f"The latest draw in the system is draw {draw['draw_number']}, from {date}:\n{nums} | Strong: {draw['strong']}"
 
 
 def render_save_numbers_result(result: dict, language: str = "en") -> str:

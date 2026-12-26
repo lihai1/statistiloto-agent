@@ -25,6 +25,7 @@ READ_TOOLS = frozenset({
     "get_statistics",     # Go gRPC → reads statistics
     "analyze",            # Go gRPC → reads historical matches
     "simulate",           # Go gRPC → backtests user numbers against historical draws
+    "get_latest_draw",    # Go gRPC → reads the newest draw
     "list_saved_numbers", # Java BFF GET → reads saved numbers
     "query_audit_log",    # DB SELECT → reads audit log
     "read_token_usage",   # DB SELECT → reads token stats
@@ -122,6 +123,11 @@ _TOOL_DEFINITIONS: list[dict] = [
     {
         "name": "list_saved_numbers",
         "description": "List the user's previously saved lottery numbers.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "get_latest_draw",
+        "description": "Get the newest lottery draw in the archive: its number, date, winning numbers and strong number. Use for 'last draw' or 'latest results' requests.",
         "parameters": {"type": "object", "properties": {}},
     },
     {

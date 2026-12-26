@@ -111,6 +111,8 @@ def _dispatch(tool_name: str, args: dict, claims: TokenClaims) -> Any:
             simulate_to=simulate_window.get("window_to"),
             jwt_token=claims.raw_token,
         )
+    if tool_name == "get_latest_draw":
+        return lottery_grpc.get_latest_draw(jwt_token=claims.raw_token)
     if tool_name == "list_saved_numbers":
         return saved_numbers.list_saved_numbers(user_sub=claims.sub, jwt_token=claims.raw_token)
     if tool_name == "save_numbers":

@@ -49,6 +49,7 @@ Read-only tools (execute without HITL):
 - `generate_form` — Go gRPC, computes forms
 - `get_statistics` — Go gRPC, reads statistics
 - `analyze` — Go gRPC, reads historical matches
+- `get_latest_draw` — Go gRPC, reads the newest draw
 - `list_saved_numbers` — Java BFF GET, reads saved numbers
 - `query_audit_log` — DB SELECT, reads audit log
 - `read_token_usage` — DB SELECT, reads token stats
@@ -67,7 +68,7 @@ Classification is in `app/tools/registry.py` — `WRITE_TOOLS` and `READ_TOOLS` 
 | Workers | nl_assistant only | nl_assistant, analyst | all three |
 | RAG corpora | docs | docs, lottery_history | docs, lottery_history, user_data (all users), ops_logs |
 | Write tools | none | save_numbers | save_numbers, trigger_scraper, edit_file |
-| Read tools | generate_form, get_statistics, analyze | + list_saved_numbers | + query_audit_log, read_token_usage, search_web, read_code, list_files, list_db_tables, query_db |
+| Read tools | generate_form, get_statistics, analyze, get_latest_draw | + list_saved_numbers | + query_audit_log, read_token_usage, search_web, read_code, list_files, list_db_tables, query_db |
 | HITL | never (no write tools) | on save_numbers | on save_numbers, trigger_scraper, edit_file |
 | Daily budget | $0 (no limit) | $5.00 | $0 (no limit — owner) |
 | Recursion limit | 6 | 25 | 50 |

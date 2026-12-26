@@ -327,6 +327,11 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         optional=["schema"],
         defaults={"schema": "public"},
     ),
+    "latest_draw": OperationSpec(
+        name="latest_draw",
+        tool="get_latest_draw",
+        required=[],
+    ),
     "list_saved_numbers": OperationSpec(
         name="list_saved_numbers",
         tool="list_saved_numbers",

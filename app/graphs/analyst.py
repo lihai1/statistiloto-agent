@@ -197,6 +197,7 @@ def execute_tool(state: AnalystState) -> dict:
 # Tools whose result is rendered by a fixed template in app/renderer.py.
 _TEMPLATE_TOOLS = frozenset({
     "save_numbers", "list_saved_numbers", "get_statistics", "generate_form", "analyze", "simulate",
+    "get_latest_draw",
 })
 
 

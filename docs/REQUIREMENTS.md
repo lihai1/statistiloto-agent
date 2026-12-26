@@ -62,7 +62,7 @@
 - Workers: `nl_assistant` only
 - RAG corpora: `docs`
 - Write tools: none
-- Read tools: `generate_form`, `get_statistics`, `analyze`
+- Read tools: `generate_form`, `get_statistics`, `analyze`, `get_latest_draw`
 - HITL: never (no write tools available)
 - Daily budget: $0 (no limit)
 - Recursion limit: 6 super-steps
@@ -72,7 +72,7 @@
 - Workers: `nl_assistant`, `analyst`
 - RAG corpora: `docs`, `lottery_history`
 - Write tools: `save_numbers` (requires HITL)
-- Read tools: `generate_form`, `get_statistics`, `analyze`, `list_saved_numbers`
+- Read tools: `generate_form`, `get_statistics`, `analyze`, `get_latest_draw`, `list_saved_numbers`
 - HITL: on `save_numbers`
 - Daily budget: $5.00
 - Recursion limit: 25 super-steps
@@ -97,7 +97,7 @@
 - **TR-2a**: `save_numbers` shall save only in the wallet's three categories (`lucky`, `user-generated`, `group-calculated`), defined once in `app/save_origin.py`. The category is set by code from where the numbers came from, never by the LLM: numbers of a form the chat generated are `user-generated` and keep the form's strong number as `willBe`; a group from statistics or analysis is `group-calculated`; anything else is `lucky`, and the user calling them lucky numbers wins. Any other category is refused before the server is called.
 - **TR-2b**: The conversation state shall remember the last 3 number results the chat showed (generated forms, statistics groups, analysis groups). A save request may point at them ("the second form", "the first pair", "these", "it"); when several fit and the user did not say which, the agent asks which one. A save whose numbers and category are known is planned without an LLM call; approval before the save is unchanged.
 - **TR-2c**: A save whose numbers are outside 1-37 shall be refused with a clear sentence before the approval step. When a save request names several shown results ("the forms", "3 pairs", "the first and the third"), the agent shall ask which one; a count next to such a word is never saved as a lottery number. The approval request and the rejection reply for `save_numbers` shall be in the user's language and shall not name the tool.
-- **TR-3**: `READ_TOOLS` (`generate_form`, `get_statistics`, `analyze`, `list_saved_numbers`, `query_audit_log`, `read_token_usage`, `search_web`, `read_code`, `list_files`, `list_db_tables`, `query_db`) shall execute without HITL.
+- **TR-3**: `READ_TOOLS` (`generate_form`, `get_statistics`, `analyze`, `get_latest_draw`, `list_saved_numbers`, `query_audit_log`, `read_token_usage`, `search_web`, `read_code`, `list_files`, `list_db_tables`, `query_db`) shall execute without HITL.
 - **TR-4**: Tool availability shall be gated by tier — the supervisor downgrades disallowed intents to `nl_assistant`.
 - **TR-4a**: Admin tools in `admin_ops` shall be dispatched using keyword → tool mappings loaded from `app/rag/admin_commands.yaml`.
 - **TR-5**: Tools shall gracefully degrade when backend services are unavailable (empty `LOTTERY_GRPC_HOST` → tools return empty; empty `BFF_BASE_URL` → saved_numbers tools return empty).
@@ -141,7 +141,7 @@
 - **MR-3**: Cost shall be estimated per provider: Ollama = $0 (local/free), Gemini ≈ $0.000075/1K prompt + $0.0003/1K completion.
 - **MR-4**: Daily budget shall be enforced per user — `check_daily_budget()` sums `cost_usd` over the last 24 hours and compares to the tier's `daily_budget_usd`.
 - **MR-4a**: `cost_usd` shall be computed from list prices: Anthropic models are priced per model (`_ANTHROPIC_PER_MTOK` in `app/metering.py`, from Anthropic's pricing page; Claude Haiku 5.5 uses its higher price for a prompt over 100,000 tokens). A model with no known price shall be recorded with `cost_usd = NULL` and reported as `null` by `GET /token-usage`, never as zero, with a log warning; such usage does not count toward the daily budget. `cost_usd` is stored as `NUMERIC(16,8)`. At startup the agent widens an older column and prices rows that were recorded as zero before a price existed.
-- **MR-4b**: When the analyst runs a tool that has a fixed template (`save_numbers`, `list_saved_numbers`, `get_statistics`, `generate_form`, `analyze`, `simulate`), the answer shall be built from that template without an LLM call. The template names what the numbers are and puts each number group on its own line, which the chat UI draws as balls.
+- **MR-4b**: When the analyst runs a tool that has a fixed template (`save_numbers`, `list_saved_numbers`, `get_statistics`, `generate_form`, `analyze`, `simulate`, `get_latest_draw`), the answer shall be built from that template without an LLM call. The template names what the numbers are and puts each number group on its own line, which the chat UI draws as balls.
 - **MR-4c**: Every route that retrieves documents shall pass them to the LLM as KNOWLEDGE: the NL assistant, the analyst planner and the admin planner. Every LLM prompt shall ask for plain text without Markdown and without internal names (tools, parameters, files). The `docs` corpus is written in the user's terms, without code names, and includes `what-statistiloto-does.md`, which describes the app's pages.
 - **MR-5**: Budget check shall fail open (allow the request) if the DB query fails.
 - **MR-6**: Only admin shall be able to read token consumption (`GET /token-usage`).

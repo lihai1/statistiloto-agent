@@ -37,6 +37,7 @@ tiers:
       - generate_form
       - get_statistics
       - analyze
+      - get_latest_draw         # newest draw in the archive (read-only)
     rag_corpora:
       - docs
       - examples
@@ -50,6 +51,7 @@ tiers:
       - simulate               # backtest user numbers (read-only)
       - save_numbers            # write tool → HITL triggers automatically
       - list_saved_numbers
+      - get_latest_draw         # newest draw in the archive (read-only)
     rag_corpora:
       - docs
       - examples
@@ -63,6 +65,7 @@ tiers:
       - simulate               # backtest user numbers (read-only)
       - save_numbers            # write tool → HITL triggers automatically
       - list_saved_numbers
+      - get_latest_draw         # newest draw in the archive (read-only)
       - trigger_scraper         # write tool → HITL triggers automatically
       - query_audit_log
       - read_token_usage

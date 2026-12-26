@@ -30,6 +30,7 @@ Bilingual glossary of Statistiloto terms used in the AI assistant.
 | שמירת מספרים | save numbers | save_numbers |
 | המספרים שלי / מספרים שמורים | my saved numbers | list_saved_numbers |
 | טווח הגרלות / הגרלות אחרונות | archive window / last draws | window parameter |
+| ההגרלה האחרונה | last / latest draw | get_latest_draw |
 | מספר חזק | strong number | separate from group |
 
 ## Disclaimers
