@@ -274,10 +274,25 @@ def render_structured_result(tool: str, result: dict, language: str = "en") -> s
     if tool == "list_saved_numbers":
         items = result if isinstance(result, list) else result.get("numbers", result.get("items", []))
         return render_saved_numbers_result(items, language)
+    if tool == "save_numbers":
+        return render_save_numbers_result(result, language)
     # Generic: avoid raw JSON, return a concise summary.
     if language == "he":
         return "הפעולה הושלמה. התוצאה זמינה במערכת."
     return "The action completed successfully. The result is available in the system."
+
+
+def render_save_numbers_result(result: dict, language: str = "en") -> str:
+    """Confirm a completed save, naming the saved numbers (zero LLM)."""
+    nums = " + ".join(str(n) for n in (result.get("numbers") or []))
+    cat = result.get("category")
+    if language == "he":
+        line = f"המספרים נשמרו בארנק שלך: {nums}" if nums else "המספרים נשמרו בארנק שלך."
+    else:
+        line = f"Your numbers were saved to your wallet: {nums}" if nums else "Your numbers were saved to your wallet."
+    if nums and cat and cat != "default":
+        line += f" ({cat})"
+    return line
 
 
 def render_saved_numbers_result(items: list, language: str = "en") -> str:

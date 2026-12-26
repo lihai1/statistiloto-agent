@@ -22,6 +22,7 @@ from app.llm.router import get_llm
 from app.llm.limiter import llm_invoke, llm_stream_invoke
 from app.metering import meter_llm
 from app.prompt_builder import build_prompt, format_run_data
+from app.renderer import render_structured_result
 from app.graphs.common import (
     format_history,
     append_history,
@@ -170,7 +171,11 @@ def finalize(state: AnalystState) -> dict:
     lang = state.get("lang") or "en"
 
     resp = None
-    if tool_result:
+    if tool_result and planned_tool == "save_numbers" and isinstance(tool_result, dict):
+        # A save has one correct answer: confirm it (or report the failure)
+        # deterministically instead of asking the LLM to describe it.
+        response = render_structured_result(planned_tool, tool_result, lang)
+    elif tool_result:
         # Invoke the LLM to format the tool result into readable text.
         try:
             llm = get_llm()
