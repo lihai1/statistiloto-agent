@@ -111,6 +111,7 @@ class AdminOpsState(TypedDict):
     tool_result: Optional[dict]
     response: Optional[str]
     draft: Optional[str]
+    edit_note: Optional[str]            # why the last edit at the approval step was not applied
 
 
 def _extract_app_path(text: str) -> str | None:

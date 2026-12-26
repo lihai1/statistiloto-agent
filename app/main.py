@@ -462,6 +462,7 @@ def _extract_paused_action(final_state) -> dict | None:
                         "tool": value.get("planned_tool"),
                         "args": value.get("tool_args", {}),
                         "prompt": value.get("prompt"),
+                        "note": value.get("note"),
                     }
     except Exception as e:
         log.warning("[stream] Failed to extract paused action: %s", e)
@@ -793,6 +794,16 @@ async def approve(req: ApproveRequest, claims: TokenClaims = Depends(get_current
             status_code=500,
             detail=f"Agent error: {error_type}: {error_msg}",
         )
+
+    if isinstance(result, dict) and "__interrupt__" in result:
+        # An edit changed the action (or could not): it waits for approval again.
+        log.info("[approve] PAUSED again user=%s session=%s", claims.sub, req.session_id)
+        paused_state = None
+        try:
+            paused_state = await graph.aget_state(config)
+        except Exception:
+            pass
+        return {"paused": True, "thread_id": thread_id, "action": _extract_paused_action(paused_state)}
 
     response = result.get("response") if isinstance(result, dict) else None
     log.info("[approve] SUCCESS user=%s session=%s approved=%s response_len=%d", claims.sub, req.session_id, req.approved, len(response) if response else 0)

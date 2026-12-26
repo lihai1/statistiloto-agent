@@ -56,6 +56,7 @@ class AnalystState(TypedDict):
     # Shared with the supervisor: the last request and the number results shown.
     prev_conversation_state: Optional[dict]
     conversation_state: Optional[dict]
+    edit_note: Optional[str]            # why the last edit at the approval step was not applied
 
 
 retrieve_docs = make_retrieve_node("analyst")

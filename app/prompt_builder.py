@@ -313,3 +313,22 @@ def build_prompt(
         parts.append(history)
     parts.append(f"USER: {user_message}")
     return "\n\n".join(parts)
+
+
+EDIT_POLICY = """\
+An admin is reviewing a pending action and wrote an instruction that changes its arguments.
+Apply ADMIN_INSTRUCTION to PENDING_ARGS. Only the arguments may change, never the tool.
+Reply with one JSON object and nothing else: the complete new arguments.
+If the instruction asks for anything other than a change to these arguments,
+reply {{"cannot_apply": "<one short sentence in {language}>"}}."""
+
+
+def build_edit_prompt(tool: str, args: dict, instruction: str, language: str = "en") -> str:
+    """Prompt that turns an admin's words into new arguments for a pending tool."""
+    return "\n\n".join([
+        EDIT_POLICY.format(language=language),
+        f"PENDING_TOOL: {tool}",
+        "PENDING_ARGS:\n" + json.dumps(args, ensure_ascii=False),
+        f"ADMIN_INSTRUCTION:\n{instruction}",
+    ])
+
