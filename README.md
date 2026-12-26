@@ -78,7 +78,7 @@ The **supervisor graph** is the single choke point for tier gating. It routes by
 | `PUT` | `/llm-configs/{config_id}/activate` | admin only | Activate a stored LLM configuration by id. |
 | `POST` | `/llm-configs/{config_id}/test` | admin only | Smoke-test a stored LLM configuration. |
 | `DELETE` | `/llm-configs/{config_id}` | admin only | Delete a stored LLM configuration. |
-| `GET` | `/llm-models?provider=...` | admin only | List models available from a given provider (Ollama queried live via `/api/tags`; Gemini/OpenAI/Anthropic return static lists). |
+| `GET` | `/llm-models?provider=...` | admin only | List models available from a given provider (Ollama queried live via `/api/tags`; Anthropic queried live with a stored Anthropic key, static list as fallback; Gemini/OpenAI return static lists). |
 | `GET` | `/token-usage` | admin only | Read aggregated token usage stats from `agent.token_usage`. |
 | `GET` | `/audit-log?limit=50` | admin only | Read recent audit log entries from the DB (optional `limit`, default 50). |
 | `POST` | `/reindex` | admin only | Rebuild the `docs` RAG corpus: ingest markdown from `app/rag/docs_source/` into `agent.embeddings` (content-hash dedup). |

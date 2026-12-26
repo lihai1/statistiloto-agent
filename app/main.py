@@ -1183,9 +1183,10 @@ async def list_llm_models(
       3. the default ``http://ollama:11434``.
     This ensures Ollama models are fetched from the correct server even when
     a non-Ollama config is currently active.
-    For Gemini, OpenAI, and Anthropic, returns a static list of known models
-    with an empty ``capabilities`` array (capabilities are not surfaced for
-    non-Ollama providers).
+    For Anthropic, queries Anthropic's model list with a stored Anthropic API
+    key, and falls back to a static list when no key is stored or the call
+    fails. For Gemini and OpenAI, returns a static list of known models.
+    Non-Ollama providers get an empty ``capabilities`` array.
 
     Response shape::
 
@@ -1199,7 +1200,7 @@ async def list_llm_models(
     if provider == "openai":
         return {"provider": "openai", "models": [{"name": m, "size": 0, "capabilities": []} for m in _OPENAI_MODELS]}
     if provider == "anthropic":
-        return {"provider": "anthropic", "models": [{"name": m, "size": 0, "capabilities": []} for m in _ANTHROPIC_MODELS]}
+        return {"provider": "anthropic", "models": await _list_anthropic_models()}
     if provider == "mock":
         return {"provider": "mock", "models": [{"name": "fake-list", "size": 0, "capabilities": []}]}
     raise HTTPException(status_code=400, detail=f"Unknown provider: {provider}")
@@ -1229,6 +1230,73 @@ def _parse_ollama_tags(data: dict) -> list[dict]:
             size = 0
         models.append({"name": name, "size": size, "capabilities": [str(c) for c in caps]})
     return models
+
+
+def _parse_anthropic_models(data: dict) -> list[dict]:
+    """Parse Anthropic ``GET /v1/models`` JSON into ``[{name, size, capabilities}]``.
+
+    Pure helper (no I/O). Keeps the API's order, which is newest first.
+    """
+    models = []
+    for m in (data.get("data") or []) if isinstance(data, dict) else []:
+        name = m.get("id") if isinstance(m, dict) else None
+        if name:
+            models.append({"name": str(name), "size": 0, "capabilities": []})
+    return models
+
+
+def _stored_anthropic_key() -> tuple[str, str]:
+    """Return ``(api_key, base_url)`` of a stored Anthropic config, active one first.
+
+    ``("", "")`` when none is stored or the key cannot be read.
+    """
+    from app.llm.config_store import resolve_api_key
+    from app.rag.store import get_pool
+    try:
+        with get_pool().connection() as conn:
+            rows = conn.execute(
+                "SELECT api_key, base_url FROM agent.llm_config "
+                "WHERE provider = 'anthropic' AND COALESCE(api_key, '') <> '' "
+                "ORDER BY is_active DESC, updated_at DESC"
+            ).fetchall()
+        for api_key, base_url in rows:
+            try:
+                key = resolve_api_key(api_key)
+            except ApiKeyEncryptionError:
+                continue
+            if key:
+                return key, base_url or ""
+    except Exception as e:
+        log.warning("[llm-models] Could not read a stored Anthropic key: %s", type(e).__name__)
+    return "", ""
+
+
+async def _list_anthropic_models() -> list[dict]:
+    """List Claude models from Anthropic, or the static list as a fallback.
+
+    The live list needs an API key, so it is used only when an Anthropic
+    config with a readable key is stored. Never logs the key.
+    """
+    import httpx
+    fallback = [{"name": m, "size": 0, "capabilities": []} for m in _ANTHROPIC_MODELS]
+    api_key, base_url = _stored_anthropic_key()
+    if not api_key:
+        return fallback
+    base_url = (base_url or "https://api.anthropic.com").rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{base_url}/v1/models",
+                headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+                params={"limit": 1000},
+            )
+        if resp.status_code != 200:
+            log.warning("[llm-models] Anthropic model list returned HTTP %s, using the static list", resp.status_code)
+            return fallback
+        return _parse_anthropic_models(resp.json()) or fallback
+    except Exception as e:
+        log.warning("[llm-models] Failed to query Anthropic models (%s), using the static list", type(e).__name__)
+        return fallback
 
 
 async def _list_ollama_models(base_url: str | None = None) -> list[dict]:
