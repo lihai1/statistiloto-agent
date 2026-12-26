@@ -142,6 +142,20 @@ class TestExactCostAndRepricing:
         assert rows["claude-future-9"]["cost_usd"] is None
         assert rows["claude-future-9"]["prompt_tokens"] == 1000
 
+    def test_unknown_price_stays_unknown_next_to_a_zero_row(self, db_pool):
+        """A row with no tokens is a real 0; it must not turn the model's unknown cost into 0."""
+        from app.metering import ensure_cost_precision_and_reprice
+        from app.security import TokenClaims
+        from app.tools.admin_ops import read_token_usage
+        with db_pool.connection() as conn:
+            self._insert(conn, "anthropic", "claude-future-9", 1000, 1000)
+            self._insert(conn, "anthropic", "claude-future-9", 0, 0)
+        ensure_cost_precision_and_reprice(db_pool)
+        claims = TokenClaims(sub="admin", tier="admin", roles=["admin"], raw_token="x")
+        rows = [r for r in read_token_usage(claims) if r["user_sub"] == "reprice-user"]
+        assert len(rows) == 1 and rows[0]["calls"] == 2
+        assert rows[0]["cost_usd"] is None
+
     def test_claude_usage_counts_toward_the_daily_budget(self, db_pool):
         from app.config.settings import get_tier_config
         from app.metering import _cost_usd, check_daily_budget, ensure_cost_precision_and_reprice
