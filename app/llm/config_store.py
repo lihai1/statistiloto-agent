@@ -48,18 +48,113 @@ def mask_api_key(key: str | None) -> str:
     return MASKED_API_KEY if key else ""
 
 
+# ── API key encryption at rest ──────────────────────────────
+# A key typed into the admin UI is encrypted (AES-256-GCM) before it is
+# written to agent.llm_config, so a DB dump, a backup or a query_db call
+# only ever sees ciphertext. The encryption key lives outside the DB, in
+# the LLM_KEY_ENCRYPTION_KEY env var (base64 of 32 random bytes).
+ENCRYPTED_PREFIX = "enc:v1:"
+ENCRYPTION_KEY_ENV = "LLM_KEY_ENCRYPTION_KEY"
+_NONCE_BYTES = 12
+
+
+class ApiKeyEncryptionError(Exception):
+    """An API key could not be encrypted or decrypted. Never carries the key."""
+
+
+def _encryption_key() -> bytes:
+    """Load the 32-byte encryption key from the environment."""
+    import base64
+    import os
+    raw = os.environ.get(ENCRYPTION_KEY_ENV, "")
+    if not raw:
+        raise ApiKeyEncryptionError(
+            f"{ENCRYPTION_KEY_ENV} is not set, so an API key cannot be stored or read. "
+            f"Set it in the agent's environment, or store the key as an env:VAR_NAME reference."
+        )
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except Exception:
+        key = b""
+    if len(key) != 32:
+        raise ApiKeyEncryptionError(f"{ENCRYPTION_KEY_ENV} must be base64 of exactly 32 bytes.")
+    return key
+
+
+def protect_api_key(key: str | None) -> str:
+    """Storage form of an API key — call before every write to the DB.
+
+    Empty values, ``env:VAR_NAME`` references and already-encrypted values
+    are returned unchanged. Anything else is a plaintext key and is
+    encrypted; without an encryption key it is refused, never stored plain.
+    """
+    if not key:
+        return ""
+    if key.startswith("env:") or key.startswith(ENCRYPTED_PREFIX):
+        return key
+    import base64
+    import os
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = os.urandom(_NONCE_BYTES)
+    sealed = AESGCM(_encryption_key()).encrypt(nonce, key.encode(), None)
+    return ENCRYPTED_PREFIX + base64.b64encode(nonce + sealed).decode()
+
+
 def resolve_api_key(key: str | None) -> str:
     """Resolve a stored API key for actual use.
 
     Supports ``env:VAR_NAME`` references so secrets can live in the
-    process environment instead of the DB.
+    process environment instead of the DB, and ``enc:v1:`` values written
+    by ``protect_api_key``.
     """
     if not key:
         return ""
     if key.startswith("env:"):
         import os
+        if key[4:] == ENCRYPTION_KEY_ENV:
+            return ""  # the encryption key itself is never usable as an API key
         return os.environ.get(key[4:], "")
+    if key.startswith(ENCRYPTED_PREFIX):
+        import base64
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        master = _encryption_key()
+        try:
+            blob = base64.b64decode(key[len(ENCRYPTED_PREFIX):], validate=True)
+            return AESGCM(master).decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], None).decode()
+        except Exception:
+            raise ApiKeyEncryptionError(
+                f"The stored API key cannot be decrypted with the current {ENCRYPTION_KEY_ENV}. "
+                f"Enter the API key again."
+            ) from None
     return key
+
+
+def encrypt_stored_api_keys(pool) -> int:
+    """Encrypt API keys that are still stored in plain text. Returns how many.
+
+    Run once at startup. Without an encryption key nothing is changed and
+    a warning says how many plaintext keys remain. Never logs a key.
+    """
+    with pool.connection() as conn:
+        rows = conn.execute(
+            "SELECT id, api_key FROM agent.llm_config "
+            "WHERE COALESCE(api_key, '') <> '' AND api_key NOT LIKE %s AND api_key NOT LIKE %s",
+            ("env:%", ENCRYPTED_PREFIX + "%"),
+        ).fetchall()
+        if not rows:
+            return 0
+        try:
+            _encryption_key()
+        except ApiKeyEncryptionError as e:
+            log.warning("%d LLM API key(s) are stored in plain text: %s", len(rows), e)
+            return 0
+        for config_id, api_key in rows:
+            conn.execute(
+                "UPDATE agent.llm_config SET api_key = %s WHERE id = %s",
+                (protect_api_key(api_key), config_id),
+            )
+    log.info("Encrypted %d LLM API key(s) that were stored in plain text", len(rows))
+    return len(rows)
 
 
 def build_llm(cfg: LLMConfig, mock_responses: list[str] | None = None):
@@ -139,7 +234,10 @@ async def check_connection(cfg: LLMConfig) -> tuple[bool, str]:
     import httpx
 
     provider = cfg.provider
-    api_key = resolve_api_key(cfg.api_key)
+    try:
+        api_key = resolve_api_key(cfg.api_key)
+    except ApiKeyEncryptionError as e:
+        return False, str(e)
 
     if provider == "mock":
         return True, "Mock provider"

@@ -222,7 +222,91 @@ class TestLLMConfig:
             row = conn.execute(
                 "SELECT api_key FROM agent.llm_config WHERE is_active = TRUE LIMIT 1"
             ).fetchone()
-        assert row[0] == "secret-key-456"
+        # The key is encrypted at rest: the DB never holds it in plain text,
+        # and it still resolves to the original value.
+        from app.llm.config_store import resolve_api_key
+        assert "secret-key-456" not in row[0]
+        assert resolve_api_key(row[0]) == "secret-key-456"
+
+    def test_api_key_is_encrypted_at_rest_on_every_write_path(self, client, admin_headers, db_pool):
+        """PUT /llm-config, POST /llm-configs and PUT /llm-configs/{id} never store a plain key."""
+        from app.llm.config_store import ENCRYPTED_PREFIX, resolve_api_key
+        body = {"provider": "ollama", "model": "enc-test", "base_url": "http://ollama:11434"}
+
+        client.put("/llm-config", json={**body, "apiKey": "plain-key-one"}, headers=admin_headers)
+        created = client.post("/llm-configs", json={**body, "apiKey": "plain-key-two"}, headers=admin_headers).json()
+        resp = client.put(f"/llm-configs/{created['id']}", json={**body, "apiKey": "plain-key-three"}, headers=admin_headers)
+        assert resp.status_code == 200
+
+        with db_pool.connection() as conn:
+            rows = conn.execute("SELECT id, api_key FROM agent.llm_config ORDER BY id").fetchall()
+        stored = {r[0]: r[1] for r in rows}
+        assert all(v.startswith(ENCRYPTED_PREFIX) for v in stored.values())
+        assert all("plain-key" not in v for v in stored.values())
+        assert resolve_api_key(stored[created["id"]]) == "plain-key-three"
+        assert sorted(resolve_api_key(v) for v in stored.values()) == ["plain-key-one", "plain-key-three"]
+
+    def test_legacy_plain_keys_are_encrypted_at_startup(self, db_pool):
+        """Rows written before encryption existed are encrypted in place; others are untouched."""
+        import time
+        from app.llm.config_store import ENCRYPTED_PREFIX, encrypt_stored_api_keys, resolve_api_key
+        with db_pool.connection() as conn:
+            for key in ("legacy-plain-key", "env:ANTHROPIC_API_KEY", ""):
+                conn.execute(
+                    "INSERT INTO agent.llm_config (provider, model, base_url, api_key, updated_by, updated_at) "
+                    "VALUES ('anthropic', 'm', '', %s, 'test', %s)", (key, time.time()),
+                )
+        assert encrypt_stored_api_keys(db_pool) == 1
+        assert encrypt_stored_api_keys(db_pool) == 0
+        with db_pool.connection() as conn:
+            stored = [r[0] for r in conn.execute("SELECT api_key FROM agent.llm_config ORDER BY id").fetchall()]
+        assert stored[0].startswith(ENCRYPTED_PREFIX) and resolve_api_key(stored[0]) == "legacy-plain-key"
+        assert stored[1:] == ["env:ANTHROPIC_API_KEY", ""]
+
+    def test_legacy_plain_keys_are_left_alone_without_encryption_key(self, client, admin_headers, db_pool, monkeypatch):
+        """No encryption key: startup changes nothing, and re-saving with the mask still works."""
+        import time
+        from app.llm.config_store import encrypt_stored_api_keys
+        monkeypatch.delenv("LLM_KEY_ENCRYPTION_KEY")
+        with db_pool.connection() as conn:
+            conn.execute(
+                "INSERT INTO agent.llm_config (provider, model, base_url, api_key, is_active, updated_by, updated_at) "
+                "VALUES ('ollama', 'old', '', 'legacy-plain-key', TRUE, 'test', %s)", (time.time(),),
+            )
+        assert encrypt_stored_api_keys(db_pool) == 0
+        resp = client.put(
+            "/llm-config",
+            json={"provider": "ollama", "model": "new", "base_url": "http://ollama:11434", "apiKey": "********"},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 200
+        with db_pool.connection() as conn:
+            row = conn.execute("SELECT model, api_key FROM agent.llm_config WHERE is_active = TRUE").fetchone()
+        assert row == ("new", "legacy-plain-key")
+
+    def test_env_reference_is_stored_as_is(self, client, admin_headers, db_pool):
+        client.put(
+            "/llm-config",
+            json={"provider": "anthropic", "model": "claude-sonnet-5-6", "apiKey": "env:ANTHROPIC_API_KEY"},
+            headers=admin_headers,
+        )
+        with db_pool.connection() as conn:
+            row = conn.execute("SELECT api_key FROM agent.llm_config WHERE is_active = TRUE LIMIT 1").fetchone()
+        assert row[0] == "env:ANTHROPIC_API_KEY"
+
+    def test_plain_key_is_refused_without_encryption_key(self, client, admin_headers, db_pool, monkeypatch):
+        monkeypatch.delenv("LLM_KEY_ENCRYPTION_KEY")
+        resp = client.put(
+            "/llm-config",
+            json={"provider": "anthropic", "model": "claude-sonnet-5-6", "apiKey": "plain-key-four"},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 400
+        assert "LLM_KEY_ENCRYPTION_KEY" in resp.json()["detail"]
+        assert "plain-key-four" not in resp.text
+        with db_pool.connection() as conn:
+            count = conn.execute("SELECT count(*) FROM agent.llm_config").fetchone()[0]
+        assert count == 0
 
 
 class TestAdminAuditLog:

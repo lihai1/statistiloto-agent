@@ -28,6 +28,7 @@ from app.graphs.common import (
     make_retrieve_node,
     make_hitl_gate,
     emit_step,
+    message_text,
 )
 from app.graphs.tool_parser import parse_tool_call
 
@@ -93,7 +94,7 @@ def draft_analysis(state: AnalystState) -> dict:
         authorized_defs = [d for d in all_defs if d["name"] in cfg.allowed_tools]
         llm_with_tools = get_llm_with_tools(llm, authorized_defs)
         resp = llm_invoke(llm_with_tools, prompt)
-        content = resp.content if hasattr(resp, "content") else str(resp)
+        content = message_text(resp)
 
         # Try native parsing first (from AIMessage.tool_calls), fall back to text.
         planned_tool, tool_args = parse_tool_call_native(resp)
@@ -184,7 +185,7 @@ def finalize(state: AnalystState) -> dict:
             )
             # .stream() so /chat/stream emits token events for this node.
             resp = llm_stream_invoke(llm, prompt)
-            response = resp.content if hasattr(resp, "content") else str(resp)
+            response = message_text(resp)
         except Exception as e:
             log.error("[analyst.finalize] LLM formatting failed: %s — using raw result", e)
             response = f"{draft}\n\nTool result: {tool_result}"

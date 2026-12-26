@@ -129,6 +129,7 @@
 - **SR-4**: Tier shall be extracted from JWT claims with priority: explicit `tier` claim > group membership (`/admins`, `/paid`, `/users`) > realm roles > `free`.
 - **SR-5**: Admin-only endpoints (`PUT /llm-config`, `GET /llm-configs`, `POST /llm-configs`, `PUT /llm-configs/{config_id}` (update), `PUT /llm-configs/{config_id}/activate`, `POST /llm-configs/{config_id}/test`, `DELETE /llm-configs/{config_id}`, `GET /llm-models`, `GET /free-llm`, `PUT /free-llm`, `GET /token-usage`, `GET /audit-log`, `POST /reindex`, `GET /sessions/archived`) shall require admin — `require_admin()` raises `JWTError` for non-admin tiers.
 - **SR-6**: The raw JWT token shall be passed through to tools (e.g., `save_numbers` forwards it to the Java BFF for backend authorization).
+- **SR-7**: An API key written to `agent.llm_config` shall never be stored in plain text. Plaintext keys are encrypted with AES-256-GCM (`enc:v1:` prefix) using `LLM_KEY_ENCRYPTION_KEY` from the environment; `env:VAR_NAME` references are stored as-is. Without `LLM_KEY_ENCRYPTION_KEY`, a write that carries a new plaintext key is rejected with HTTP 400. Keys stored in plain text before this rule are encrypted at startup once the variable is set. Read endpoints return only the mask `********`.
 
 ## Metering Requirements
 

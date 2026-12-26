@@ -75,3 +75,6 @@ class TestStaticProviderLists:
 
     def test_anthropic_models(self):
         assert len(_ANTHROPIC_MODELS) > 0
+
+    def test_anthropic_models_include_current_sonnet(self):
+        assert "claude-sonnet-5-6" in _ANTHROPIC_MODELS

@@ -193,6 +193,30 @@ class TestFormatRunData:
         assert "internal_id" not in result
         assert "debug_info" not in result
 
+    def test_save_numbers_success_reaches_the_llm(self):
+        """The BFF's SavedNumbersResponse has no status field: the saved row
+        itself (id, category, numbers) is the proof that the save succeeded."""
+        import json
+        result = format_run_data("save_numbers", {
+            "id": 42,
+            "category": "favorites",
+            "numbers": [3, 8, 15, 22, 27, 34],
+            "willBe": [],
+            "dateFrom": None,
+            "dateTo": None,
+            "createdAt": "2026-12-26T02:55:00Z",
+        })
+        data = json.loads(result.split("RUN_DATA:\n")[1])
+        assert data["id"] == 42
+        assert data["numbers"] == [3, 8, 15, 22, 27, 34]
+        assert data["category"] == "favorites"
+
+    def test_save_numbers_failure_still_reads_as_failure(self):
+        import json
+        result = format_run_data("save_numbers", {"error": "403 Forbidden", "tool": "save_numbers"})
+        data = json.loads(result.split("RUN_DATA:\n")[1])
+        assert data == {"error": "403 Forbidden"}
+
 
 class TestDomainRegistry:
     def test_group_size_lookup(self):

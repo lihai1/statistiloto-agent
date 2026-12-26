@@ -29,7 +29,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, ConfigDict
 
 from app.config.settings import get_settings
-from app.llm.config_store import get_llm_store, set_llm_store, LLMConfigStore, LLMConfig, build_llm, MASKED_API_KEY, mask_api_key
+from app.llm.config_store import get_llm_store, set_llm_store, LLMConfigStore, LLMConfig, build_llm, MASKED_API_KEY, mask_api_key, protect_api_key, ApiKeyEncryptionError, encrypt_stored_api_keys
 from app.llm.router import set_llm_override, reset_llm_override
 from app.security import (
     TokenClaims,
@@ -40,6 +40,16 @@ from app.security import (
 log = logging.getLogger(__name__)
 
 app = FastAPI(title="statistiloto-agent", version="0.1.0")
+
+
+def _api_key_for_storage(api_key: str | None) -> str | None:
+    """Encrypt an API key for the DB; 400 when it cannot be stored safely."""
+    if api_key is None:
+        return None
+    try:
+        return protect_api_key(api_key)
+    except ApiKeyEncryptionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 # ── Request/Response models ──────────────────────────────────
 
@@ -127,6 +137,14 @@ async def startup():
     store.start_poller()
     log.info("Agent service started (LLM provider=%s model=%s)",
              store.get_config().provider, store.get_config().model)
+
+    # Encrypt API keys that were stored in plain text before encryption at
+    # rest existed. Best-effort: a failure must not block startup.
+    try:
+        from app.rag.store import get_pool
+        encrypt_stored_api_keys(get_pool())
+    except Exception as e:
+        log.warning("Could not check stored LLM API keys for encryption: %s", e)
 
     # Ensure trusted local Ollama models exist (pull missing ones in the
     # background — pulls can be GBs and must not block startup).
@@ -843,6 +861,8 @@ async def set_llm_config(req: LLMConfigRequest, claims: TokenClaims = Depends(re
                 "SELECT api_key FROM agent.llm_config WHERE is_active = TRUE LIMIT 1"
             ).fetchone()
             api_key = row[0] if row else ""
+        else:
+            api_key = _api_key_for_storage(api_key)
         # Deactivate all existing configs, then insert the new active one.
         conn.execute("UPDATE agent.llm_config SET is_active = FALSE WHERE is_active = TRUE")
         conn.execute(
@@ -919,7 +939,7 @@ async def create_llm_config(req: LLMConfigRequest, claims: TokenClaims = Depends
                RETURNING id""",
             # A masked key on a brand-new config means "no key".
             (name, req.provider, req.model, req.base_url,
-             "" if req.api_key == MASKED_API_KEY else req.api_key,
+             "" if req.api_key == MASKED_API_KEY else _api_key_for_storage(req.api_key),
              timeout, num_predict, req.context_window_size, claims.sub, time.time()),
         ).fetchone()
         config_id = row[0] if row else None
@@ -952,7 +972,9 @@ async def update_llm_config(config_id: int, req: LLMConfigRequest, claims: Token
                        context_window_size = %s,
                        updated_by = %s, updated_at = %s
                  WHERE id = %s RETURNING id, is_active""",
-            (name, req.provider, req.model, req.base_url, req.api_key, MASKED_API_KEY, timeout, num_predict, req.context_window_size, claims.sub, time.time(), config_id),
+            (name, req.provider, req.model, req.base_url,
+             req.api_key if req.api_key == MASKED_API_KEY else _api_key_for_storage(req.api_key),
+             MASKED_API_KEY, timeout, num_predict, req.context_window_size, claims.sub, time.time(), config_id),
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail=f"Config {config_id} not found")
@@ -1140,12 +1162,9 @@ _OPENAI_MODELS = [
 ]
 
 _ANTHROPIC_MODELS = [
-    "claude-opus-4-20250514",
-    "claude-sonnet-4-20250514",
-    "claude-3-7-sonnet-20250219",
-    "claude-3-5-sonnet-20241022",
-    "claude-3-5-haiku-20241022",
-    "claude-3-opus-20240229",
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
+    "claude-haiku-5-5",
 ]
 
 

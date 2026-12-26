@@ -226,6 +226,7 @@ Settings are loaded from `app/config/agent.yaml` with environment variable overr
 | `REDIS_URL` | _(empty)_ | Optional Redis URL (e.g. `redis://localhost:6379`). Enables Redis Streams relay for `/chat/stream`; if unset, falls back to inline SSE. |
 | `ALLOWED_ISSUERS` | _(empty)_ | Comma-separated list of trusted JWT `iss` values. When set, tokens from other issuers are rejected (signature + audience are always verified). |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | `300` | LLM request timeout in seconds |
+| `LLM_KEY_ENCRYPTION_KEY` | _(unset)_ | Base64 of 32 random bytes (`openssl rand -base64 32`). Encrypts API keys saved from the admin UI before they are written to `agent.llm_config` (AES-256-GCM, stored as `enc:v1:...`). When unset, saving a plaintext key is refused with HTTP 400; `env:VAR_NAME` references keep working. Keys already stored in plain text are encrypted at startup once it is set. If the key is lost, re-enter the API keys. |
 | `AGENT_LOG_LEVEL` | `INFO` | Logging level |
 
 ## Testing

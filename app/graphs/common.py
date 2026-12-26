@@ -41,6 +41,25 @@ def emit_step(node: str) -> None:
         pass
 
 
+def message_text(resp) -> str:
+    """Return an LLM reply as plain text.
+
+    Ollama replies carry ``content`` as a string. Claude replies carry a list
+    of content blocks when there is more than one block (thinking, text,
+    tool_use); only the text blocks are part of the answer.
+    """
+    content = getattr(resp, "content", None)
+    if content is None:
+        return str(resp)
+    if isinstance(content, str):
+        return content
+    return "".join(
+        block if isinstance(block, str) else block.get("text", "")
+        for block in content
+        if isinstance(block, str) or (isinstance(block, dict) and block.get("type") == "text")
+    )
+
+
 def format_history(history: list) -> str:
     """Format conversation history for inclusion in the LLM prompt."""
     if not history:
