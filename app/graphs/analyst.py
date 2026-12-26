@@ -154,6 +154,26 @@ def execute_tool(state: AnalystState) -> dict:
         return {"tool_result": {"error": str(e), "tool": planned_tool}}
 
 
+# Tools whose result is rendered by a fixed template in app/renderer.py.
+_TEMPLATE_TOOLS = frozenset({
+    "save_numbers", "list_saved_numbers", "get_statistics", "generate_form", "analyze", "simulate",
+})
+
+
+def _render_template(tool: str, result, args: dict, lang: str) -> str:
+    """Render a tool result with its fixed template (zero LLM)."""
+    if tool == "get_statistics" and isinstance(result, dict) and "error" not in result:
+        # The heading names the group size and hot/cold, which are in the
+        # request, not in the result.
+        asked = {
+            "how_many": args.get("how_many", 10),
+            "group_size": args.get("group_size", args.get("form_type", 2)),
+            "strength": args.get("strength", "hot"),
+        }
+        result = {**asked, **result}
+    return render_structured_result(tool, result, lang)
+
+
 @meter_llm
 def finalize(state: AnalystState) -> dict:
     """Set the final response from the draft, incorporating tool results if any.
@@ -171,10 +191,12 @@ def finalize(state: AnalystState) -> dict:
     lang = state.get("lang") or "en"
 
     resp = None
-    if tool_result and planned_tool == "save_numbers" and isinstance(tool_result, dict):
-        # A save has one correct answer: confirm it (or report the failure)
-        # deterministically instead of asking the LLM to describe it.
-        response = render_structured_result(planned_tool, tool_result, lang)
+    if planned_tool in _TEMPLATE_TOOLS and isinstance(tool_result, (dict, list)):
+        # These results have a fixed template: use it instead of asking the
+        # LLM to describe them. The template names what the numbers are and
+        # puts each number group on its own line, which the chat UI draws as
+        # balls; LLM wording left lottery numbers inside sentences.
+        response = _render_template(planned_tool, tool_result, state.get("tool_args") or {}, lang)
     elif tool_result:
         # Invoke the LLM to format the tool result into readable text.
         try:

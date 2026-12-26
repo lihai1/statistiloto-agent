@@ -83,7 +83,7 @@ class TestWorkerNodesWithClaudeBlocks:
     def test_analyst_finalize(self):
         from app.graphs import analyst
         reply = AIMessage(content=_blocks("Here are the statistics."))
-        state = _state(draft="", planned_tool="get_statistics", tool_result={"groups": [[7, 12]]})
+        state = _state(draft="", planned_tool="search_web", tool_result={"results": [{"title": "t"}]})
         with patch.object(analyst, "get_llm", return_value=object()), \
              patch.object(analyst, "llm_stream_invoke", return_value=reply):
             out = analyst.finalize.__wrapped__(state)
