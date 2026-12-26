@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from app.capability import CapabilityConfig
 from app.domain_registry import get_disclaimer
+from app.save_origin import CATEGORY_KEYS
 
 
 def render_greeting(language: str = "en") -> str:
@@ -297,7 +298,7 @@ def render_save_numbers_result(result: dict, language: str = "en") -> str:
         return head + "."
     # The numbers go on a line of their own: the chat UI draws such a line as balls.
     line = f"{head}:\n{nums}"
-    if cat and cat != "default":
+    if cat and cat != "default" and cat not in CATEGORY_KEYS:
         line += f" ({cat})"
     return line
 
@@ -316,7 +317,9 @@ def render_saved_numbers_result(items: list, language: str = "en") -> str:
         nums = " + ".join(str(n) for n in (item.get("numbers") or []))
         cat = item.get("category")
         line = f"{i}. {nums}"
-        if cat and cat != "default":
+        # The wallet's own category keys are not shown: their display names
+        # belong to the server, and the agent holds no copy of them.
+        if cat and cat != "default" and cat not in CATEGORY_KEYS:
             line += f" ({cat})"
         lines.append(line)
     return "\n".join(lines)

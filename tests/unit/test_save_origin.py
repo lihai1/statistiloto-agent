@@ -212,3 +212,14 @@ class TestTheGraphRemembersAndPlans:
         saved_numbers.set_mock_client({"save_numbers": lambda **kw: sent.update(kw) or {"id": 1}})
         execute_tool("save_numbers", {"numbers": [1, 2, 3]}, create_test_jwt(sub="u1", tier="paid"))
         assert sent["category"] == LUCKY
+
+
+class TestTheChatShowsNoRawCategoryKey:
+    @pytest.mark.parametrize("category", CATEGORY_KEYS)
+    def test_save_confirmation_and_saved_list(self, category):
+        from app.renderer import render_structured_result
+        saved = {"id": 1, "category": category, "numbers": [1, 8, 15, 22, 29, 36]}
+        for text in (render_structured_result("save_numbers", saved, "he"),
+                     render_structured_result("list_saved_numbers", [saved], "he")):
+            assert category not in text
+            assert text.split("\n")[-1].endswith("1 + 8 + 15 + 22 + 29 + 36")
