@@ -212,6 +212,10 @@ class ConversationState:
 
         # Clarification answer: last request asked a question, reply is short.
         last = self.last_request
+        if last and last.missing_hint and last.operation == "save_numbers":
+            # Only numbers or a position ("2", "the second") answer a save
+            # question; a new request or "thanks" is not swallowed as one.
+            return _answers_save_question(msg)
         if last and last.missing_hint:
             word_count = len(msg.split())
             if word_count <= 6:
@@ -933,6 +937,21 @@ def _resolve_save(request: NormalizedRequest, conversation: Optional[Conversatio
         request.category, request.will_be = save_origin.LUCKY, None
     if request.category:
         request.param_provenance["category"] = "origin"
+
+
+def _answers_save_question(message: str) -> bool:
+    """True when a short reply answers "which numbers?" or "which one?"."""
+    from app import save_origin
+
+    if len(message.split()) > 6:
+        return False
+    kind, _ = _classify_request_kind(message, _detect_language(message))
+    if kind in ("trivial", "form_generation", "simulation", "admin_operation", "domain_explanation"):
+        return False
+    ref = save_origin.parse_reference(message, {"kind": "any", "size": None})
+    if ref is not None and ref.get("index") is not None:
+        return True
+    return bool(_extract_numbers(message)) and kind not in ("statistics", "number_analysis")
 
 
 _COUNT_OF_NUMBERS_RE = re.compile(r"(?<!\d)\d{1,2}\s+(?:מספרים|numbers)(?![א-תa-z])", re.IGNORECASE)

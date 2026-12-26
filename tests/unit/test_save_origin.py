@@ -262,3 +262,29 @@ class TestACountIsNotALotteryNumber:
     def test_numbers_after_the_word_numbers_are_still_saved(self):
         _, res = _save("save numbers 1,2,3,4,5,6")
         assert res.args == {"numbers": [1, 2, 3, 4, 5, 6], "category": LUCKY}
+
+
+class TestASaveQuestionDoesNotSwallowTheNextRequest:
+    def _asked(self):
+        conv = _conv(("generate_form", FORMS))
+        conv.last_request = normalize("שמור את זה", conversation=conv)
+        assert conv.last_request.missing_hint
+        return conv
+
+    @pytest.mark.parametrize("message,operation", [
+        ("הצג זוגות חמים", "group_frequency"), ("צור טופס", "generate_form"), ("צור 3 טפסים", "generate_form"),
+        ("תודה", None), ("בטל", None), ("show hot pairs", "group_frequency"), ("hello", None),
+    ])
+    def test_a_new_request_is_not_an_answer(self, message, operation):
+        req = normalize(message, conversation=self._asked())
+        assert req.operation == operation and not req.is_followup
+
+    @pytest.mark.parametrize("message", ["2", "השני", "הטופס השני", "the second", "טופס 2"])
+    def test_a_position_still_answers(self, message):
+        _, res = _save(message, self._asked())
+        assert res.args["numbers"] == [1, 8, 15, 22, 29, 36]
+
+    @pytest.mark.parametrize("message", ["7 8 9", "7, 8, 9, 10, 11, 12"])
+    def test_numbers_still_answer(self, message):
+        req, res = _save(message, self._asked())
+        assert req.operation == "save_numbers" and res.args["category"] == LUCKY
