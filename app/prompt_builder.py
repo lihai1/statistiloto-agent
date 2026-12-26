@@ -171,7 +171,7 @@ def _sort_and_limit_rows(tool: str, data: dict) -> dict:
 
     items = data[list_key]
     if sort_field and items and isinstance(items[0], dict) and sort_field in items[0]:
-        items = sorted(items, key=lambda x: x.get(sort_field, 0), reverse=True)
+        items = sorted(items, key=lambda x: x.get(sort_field) or 0, reverse=True)
 
     has_more = len(items) > limit
     total = len(items)

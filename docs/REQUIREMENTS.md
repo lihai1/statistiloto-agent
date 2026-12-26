@@ -137,6 +137,8 @@
 - **MR-2**: Token counts shall be extracted from LangChain `usage_metadata` (primary) or raw provider `response_metadata` (fallback: Ollama `prompt_eval_count`/`eval_count`).
 - **MR-3**: Cost shall be estimated per provider: Ollama = $0 (local/free), Gemini ≈ $0.000075/1K prompt + $0.0003/1K completion.
 - **MR-4**: Daily budget shall be enforced per user — `check_daily_budget()` sums `cost_usd` over the last 24 hours and compares to the tier's `daily_budget_usd`.
+- **MR-4a**: `cost_usd` shall be computed from list prices: Anthropic models are priced per model (`_ANTHROPIC_PER_MTOK` in `app/metering.py`, from Anthropic's pricing page; Claude Haiku 5.5 uses its higher price for a prompt over 100,000 tokens). A model with no known price shall be recorded with `cost_usd = NULL` and reported as `null` by `GET /token-usage`, never as zero, with a log warning; such usage does not count toward the daily budget. `cost_usd` is stored as `NUMERIC(16,8)`. At startup the agent widens an older column and prices rows that were recorded as zero before a price existed.
+- **MR-4b**: When the analyst runs a tool that has a fixed template (`save_numbers`, `list_saved_numbers`, `get_statistics`, `generate_form`, `analyze`, `simulate`), the answer shall be built from that template without an LLM call. The template names what the numbers are and puts each number group on its own line, which the chat UI draws as balls.
 - **MR-5**: Budget check shall fail open (allow the request) if the DB query fails.
 - **MR-6**: Only admin shall be able to read token consumption (`GET /token-usage`).
 

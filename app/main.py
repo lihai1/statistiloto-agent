@@ -146,6 +146,14 @@ async def startup():
     except Exception as e:
         log.warning("Could not check stored LLM API keys for encryption: %s", e)
 
+    # Exact cost column, and prices for usage recorded before a price list existed.
+    try:
+        from app.metering import ensure_cost_precision_and_reprice
+        from app.rag.store import get_pool
+        ensure_cost_precision_and_reprice(get_pool())
+    except Exception as e:
+        log.warning("Could not update token usage costs: %s", e)
+
     # Ensure trusted local Ollama models exist (pull missing ones in the
     # background — pulls can be GBs and must not block startup).
     if s.llm.provider == "ollama" and s.llm.ollama.models:

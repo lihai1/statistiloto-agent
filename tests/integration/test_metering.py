@@ -86,3 +86,70 @@ class TestMetering:
             )
 
         assert check_daily_budget("free-budget", "free") is True
+
+
+class TestExactCostAndRepricing:
+    """Costs are stored exactly, and usage recorded as 0 is priced afterwards."""
+
+    def _insert(self, conn, provider, model, prompt, completion, cost=0):
+        import time
+        conn.execute(
+            "INSERT INTO agent.token_usage (thread_id, user_sub, tier, provider, model, "
+            "prompt_tokens, completion_tokens, cost_usd, ts) VALUES ('t', 'reprice-user', 'admin', %s, %s, %s, %s, %s, %s)",
+            (provider, model, prompt, completion, cost, time.time()),
+        )
+
+    def _costs(self, conn):
+        return {r[0]: r[1] for r in conn.execute(
+            "SELECT model, cost_usd FROM agent.token_usage WHERE user_sub = 'reprice-user'").fetchall()}
+
+    def test_rows_recorded_as_zero_are_repriced(self, db_pool):
+        from decimal import Decimal
+        from app.metering import ensure_cost_precision_and_reprice
+        with db_pool.connection() as conn:
+            self._insert(conn, "anthropic", "claude-sonnet-5-6", 2883, 182)
+            self._insert(conn, "anthropic", "claude-future-9", 100, 100)
+            self._insert(conn, "ollama", "llama3.1:8b", 100, 100)
+            self._insert(conn, "anthropic", "claude-opus-5-6", 0, 0)
+        assert ensure_cost_precision_and_reprice(db_pool) == 2
+        assert ensure_cost_precision_and_reprice(db_pool) == 0
+        with db_pool.connection() as conn:
+            costs = self._costs(conn)
+        assert costs["claude-sonnet-5-6"] == Decimal("0.00758600")
+        assert costs["claude-future-9"] is None
+        assert costs["llama3.1:8b"] == 0
+        assert costs["claude-opus-5-6"] == 0
+
+    def test_small_cost_is_not_rounded_to_zero(self, db_pool):
+        from decimal import Decimal
+        from app.metering import ensure_cost_precision_and_reprice
+        ensure_cost_precision_and_reprice(db_pool)
+        with db_pool.connection() as conn:
+            self._insert(conn, "anthropic", "claude-haiku-5-5", 120, 40, cost=0.000032)
+            assert self._costs(conn)["claude-haiku-5-5"] == Decimal("0.00003200")
+
+    def test_token_usage_reports_unknown_price_as_none(self, db_pool):
+        from app.metering import ensure_cost_precision_and_reprice
+        from app.security import TokenClaims
+        from app.tools.admin_ops import read_token_usage
+        with db_pool.connection() as conn:
+            self._insert(conn, "anthropic", "claude-sonnet-5-6", 1000, 1000)
+            self._insert(conn, "anthropic", "claude-future-9", 1000, 1000)
+        ensure_cost_precision_and_reprice(db_pool)
+        claims = TokenClaims(sub="admin", tier="admin", roles=["admin"], raw_token="x")
+        rows = {r["model"]: r for r in read_token_usage(claims) if r["user_sub"] == "reprice-user"}
+        assert rows["claude-sonnet-5-6"]["cost_usd"] == 0.012
+        assert rows["claude-future-9"]["cost_usd"] is None
+        assert rows["claude-future-9"]["prompt_tokens"] == 1000
+
+    def test_claude_usage_counts_toward_the_daily_budget(self, db_pool):
+        from app.config.settings import get_tier_config
+        from app.metering import _cost_usd, check_daily_budget, ensure_cost_precision_and_reprice
+        ensure_cost_precision_and_reprice(db_pool)
+        budget = get_tier_config("paid").daily_budget_usd
+        assert budget > 0
+        tokens = int(budget / 10.0 * 1_000_000) + 1000  # output tokens on Sonnet 5.6 that pass the budget
+        with db_pool.connection() as conn:
+            self._insert(conn, "anthropic", "claude-sonnet-5-6", 0, tokens,
+                         cost=_cost_usd("anthropic", "claude-sonnet-5-6", 0, tokens))
+        assert check_daily_budget("reprice-user", "paid") is False

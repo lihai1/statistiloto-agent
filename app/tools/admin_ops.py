@@ -191,7 +191,7 @@ def read_token_usage(claims: TokenClaims, days: int = 7) -> list[dict]:
             "FROM agent.token_usage t "
             "LEFT JOIN keycloak.user_entity u ON u.id = t.user_sub "
             "GROUP BY t.user_sub, u.email, u.username, t.tier, t.provider, t.model "
-            "ORDER BY cost_usd DESC LIMIT 100"
+            "ORDER BY cost_usd DESC NULLS LAST LIMIT 100"
         )
     else:
         sql = (
@@ -202,7 +202,7 @@ def read_token_usage(claims: TokenClaims, days: int = 7) -> list[dict]:
             "COUNT(*) AS calls "
             "FROM agent.token_usage "
             "GROUP BY user_sub, tier, provider, model "
-            "ORDER BY cost_usd DESC LIMIT 100"
+            "ORDER BY cost_usd DESC NULLS LAST LIMIT 100"
         )
     with pool.connection() as conn:
         rows = conn.execute(sql).fetchall()
@@ -211,7 +211,8 @@ def read_token_usage(claims: TokenClaims, days: int = 7) -> list[dict]:
             "user_sub": r[0], "user_email": r[1], "tier": r[2],
             "provider": r[3], "model": r[4],
             "prompt_tokens": int(r[5] or 0), "completion_tokens": int(r[6] or 0),
-            "cost_usd": float(r[7] or 0), "calls": int(r[8] or 0),
+            # None = no known price for this model (never a silent zero).
+            "cost_usd": float(r[7]) if r[7] is not None else None, "calls": int(r[8] or 0),
         }
         for r in rows
     ]
